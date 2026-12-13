@@ -47,7 +47,25 @@ async function classifyWithBedrock(transcript) {
   const out = ((data.output && data.output.message && data.output.message.content) || [])
     .map((c) => c.text || '').join('').trim();
   const json = out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1);
-  return JSON.parse(json);
+  return limpiar(JSON.parse(json));
+}
+
+// El modelo a veces escribe "embaracaque". La tarjeta la lee una persona sorda:
+// una falta de ortografía en pantalla resta, así que se corrige antes de mostrarla.
+const CORRECCIONES = [
+  [/\bEMBARCAQUE\b/g, 'EMBARQUE'],
+  [/\bembaracaque\b/g, 'embarque'],
+  [/\bAEROLINEA\b/g, 'AEROLÍNEA'],
+  [/\baerolinea\b/g, 'aerolínea'],
+];
+
+function limpiar(obj) {
+  for (const campo of ['summary', 'action']) {
+    if (typeof obj[campo] === 'string') {
+      for (const [re, bien] of CORRECCIONES) obj[campo] = obj[campo].replace(re, bien);
+    }
+  }
+  return obj;
 }
 
 module.exports = { classifyWithBedrock };
