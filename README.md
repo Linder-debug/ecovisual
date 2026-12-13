@@ -52,6 +52,14 @@ Honesto, porque el jurado puede probarlo:
 | Aviso en vivo en el navegador y vibración | Probado en escritorio; la vibración depende del teléfono |
 | Transcribe, Bedrock, S3, SNS | Escritos y enchufados, **sin probar contra AWS todavía**: falta la cuenta con credenciales |
 
+## Pruebas
+
+```bash
+node test/run.js
+```
+
+Sin dependencias. Prueba el clasificador con casos reales en español y la entrega de punta a punta: dos usuarios conectados, un anuncio, y solo el afectado lo recibe. Hoy pasa 7 de 7.
+
 ## Correr en local
 
 ```bash
