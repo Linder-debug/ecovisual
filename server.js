@@ -90,15 +90,25 @@ async function handleAnnounce(body) {
   }
 
   // El aviso que tiene que llegar aunque la pestaña esté cerrada.
-  if (config.SNS_TOPIC_ARN && ann.delivered.length) {
-    sns.publish(ann.summary, JSON.stringify({ summary: ann.summary, action: ann.action, ref: ann.ref }))
-      .catch((e) => console.error('SNS:', e.message));
+  if (config.SNS_TOPIC_ARN) {
+    try {
+      const r = await sns.publish(ann.summary, JSON.stringify({ summary: ann.summary, action: ann.action, ref: ann.ref }));
+      ann.snsMessageId = r.messageId;
+    } catch (e) {
+      ann.snsError = e.message.slice(0, 200);
+      console.error('SNS:', e.message);
+    }
   }
 
-  // Historial: en S3 si hay bucket configurado.
+  // Historial: en S3 si hay bucket configurado. Se espera la respuesta para
+  // poder mostrar en /api/status y en el propio anuncio que S3 respondió.
   if (awsEnabled()) {
-    s3.putObject('historial/' + ann.id + '.json', JSON.stringify(ann), 'application/json')
-      .catch((e) => console.error('S3 historial:', e.message));
+    try {
+      ann.historial = await s3.putObject('historial/' + ann.id + '.json', JSON.stringify(ann), 'application/json');
+    } catch (e) {
+      ann.historialError = e.message.slice(0, 200);
+      console.error('S3 historial:', e.message);
+    }
   }
 
   state.announcements.unshift(ann);

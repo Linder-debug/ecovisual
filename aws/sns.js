@@ -28,7 +28,9 @@ async function publish(subject, message) {
   });
   const r = await fetch(url, { method: 'POST', headers, body });
   if (!r.ok) throw new Error('SNS ' + r.status + ' ' + (await r.text()).slice(0, 300));
-  return { published: true };
+  const text = await r.text();
+  const id = (text.match(/<MessageId>([^<]+)<\/MessageId>/) || [])[1] || null;
+  return { published: true, messageId: id };
 }
 
 module.exports = { publish };
