@@ -30,7 +30,7 @@ Para verla en local: `node server.js` y abrir `http://localhost:3000/demo.html`.
 | Servicio | Para qué se usa | Dónde está |
 | --- | --- | --- |
 | **Amazon Transcribe** | Convertir el audio del anuncio en texto | `aws/transcribe.js` (`transcribeS3Object`), llamado desde `handleAnnounce` en `server.js` cuando llega audio |
-| **Amazon Bedrock** | Entender el anuncio y decidir a quién afecta, devolviendo un JSON con tipo, referencia, resumen y acción | `aws/bedrock.js` (`classifyWithBedrock`), conectado en `aws/provider.js` (`classify`) |
+| **Amazon Bedrock** | Entender el anuncio y decidir a quién afecta, devolviendo un JSON con tipo, referencia, resumen y acción. Modelo: **Amazon Nova Lite** por la API Converse | `aws/bedrock.js` (`classifyWithBedrock`), conectado en `aws/provider.js` (`classify`) |
 | **Amazon S3** | Guardar el audio de cada anuncio y el historial en JSON | `aws/s3.js` (`putObject`), usado en `handleAnnounce` para `anuncios/` y `historial/` |
 | **Amazon SNS** | Avisar al afectado aunque no tenga la pestaña abierta | `aws/sns.js` (`publish`), disparado en `handleAnnounce` después de calcular los afectados |
 
@@ -38,7 +38,11 @@ El proyecto usa **AWS como servicio principal**: sin AWS no hay transcripción, 
 
 La firma de las cuatro llamadas está en `aws/sigv4.js`: el proyecto habla con AWS sin SDK, con Node puro, para que el repo corra en cualquier lado sin instalar dependencias.
 
-`aws/provider.js` decide el cerebro: si hay credenciales y `BEDROCK_MODEL_ID`, usa Bedrock; si no, usa las reglas locales de `lib/parse.js`. El campo `confidence` de cada anuncio dice cuál respondió (`bedrock`, `local` o `local-fallback`).
+`aws/provider.js` decide el cerebro: si hay bucket y `BEDROCK_MODEL_ID`, usa Bedrock; si no, usa las reglas locales de `lib/parse.js`. El campo `confidence` de cada anuncio dice cuál respondió (`bedrock`, `local` o `local-fallback`).
+
+Las credenciales nunca se guardan en el servidor: `aws/creds.js` las toma del entorno o del **rol de la instancia** (IMDSv2). En el despliegue va el rol, no las claves.
+
+Nota de modelo: con **Amazon Nova Lite** funciona sin trámite. Los modelos de Anthropic exigen llenar el formulario de caso de uso en la consola de Bedrock antes de invocarlos.
 
 ## Estado de verificación
 

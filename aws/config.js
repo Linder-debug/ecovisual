@@ -8,7 +8,9 @@ const TRANSCRIBE_LANGUAGE = process.env.TRANSCRIBE_LANGUAGE || 'es-PE';
 // Con credenciales, bucket y modelo configurados, el proyecto usa AWS.
 // Sin ellas, cae a las reglas locales y la demo sigue funcionando.
 function awsEnabled() {
-  return !!(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && BUCKET && BEDROCK_MODEL_ID);
+  // Las credenciales pueden venir del entorno o del rol de la instancia,
+  // así que acá solo se mira que haya bucket y modelo configurados.
+  return !!(BUCKET && BEDROCK_MODEL_ID);
 }
 
 module.exports = { REGION, BUCKET, BEDROCK_MODEL_ID, SNS_TOPIC_ARN, TRANSCRIBE_LANGUAGE, awsEnabled };

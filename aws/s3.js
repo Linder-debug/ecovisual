@@ -1,11 +1,13 @@
 'use strict';
 const { signedRequest } = require('./sigv4');
+const { getCredentials } = require('./creds');
 const { REGION, BUCKET } = require('./config');
 
 // S3 guarda el audio de cada anuncio y el historial en JSON.
 // Punto de conexión: server.js, en handleAnnounce(), después de clasificar el anuncio.
 async function putObject(key, buffer, contentType) {
   const body = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const creds = await getCredentials();
   const { url, headers } = signedRequest({
     service: 's3',
     region: REGION,
@@ -21,6 +23,7 @@ async function putObject(key, buffer, contentType) {
 }
 
 async function getObjectText(key) {
+  const creds = await getCredentials();
   const { url, headers } = signedRequest({
     service: 's3',
     region: REGION,

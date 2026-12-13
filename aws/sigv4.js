@@ -15,12 +15,13 @@ function amzDate(d = new Date()) {
  * signedRequest({ service, region, method, host, path, query, headers, body })
  * Devuelve { url, headers } listos para fetch().
  */
-function signedRequest(opts) {
+function signedRequest(opts, creds) {
   const { service, region, method = 'GET', host, path = '/', query = {}, headers = {}, body = '' } = opts;
-  const accessKey = process.env.AWS_ACCESS_KEY_ID;
-  const secretKey = process.env.AWS_SECRET_ACCESS_KEY;
-  const sessionToken = process.env.AWS_SESSION_TOKEN;
-  if (!accessKey || !secretKey) throw new Error('Faltan AWS_ACCESS_KEY_ID y AWS_SECRET_ACCESS_KEY en el entorno');
+  const c = creds || {};
+  const accessKey = c.accessKeyId || process.env.AWS_ACCESS_KEY_ID;
+  const secretKey = c.secretAccessKey || process.env.AWS_SECRET_ACCESS_KEY;
+  const sessionToken = c.sessionToken || process.env.AWS_SESSION_TOKEN;
+  if (!accessKey || !secretKey) throw new Error('Sin credenciales de AWS: ni entorno ni rol de instancia');
 
   const { long, short } = amzDate();
   const payloadHash = sha256Hex(body || '');

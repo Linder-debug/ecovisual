@@ -1,8 +1,11 @@
 'use strict';
 // Bedrock entiende el anuncio y devuelve a quién afecta.
-// Usa la API de mensajes de Anthropic sobre InvokeModel; el modelo se configura con BEDROCK_MODEL_ID.
+// Usa la API Converse, que sirve igual para los modelos de Amazon y de Anthropic.
+// El modelo se configura con BEDROCK_MODEL_ID.
 // Punto de conexión: aws/provider.js, función classify().
 const { signedRequest } = require('./sigv4');
+const { getCredentials } = require('./creds');
+const { rawRequest } = require('./http');
 const { REGION, BEDROCK_MODEL_ID } = require('./config');
 
 const SYSTEM = [
@@ -16,27 +19,32 @@ const SYSTEM = [
 ].join('\n');
 
 async function classifyWithBedrock(transcript) {
-  const payload = {
-    anthropic_version: 'bedrock-2023-05-31',
-    max_tokens: 400,
-    system: SYSTEM,
-    messages: [{ role: 'user', content: [{ type: 'text', text: 'Anuncio: ' + transcript }] }],
-  };
-  const body = JSON.stringify(payload);
-  const { url, headers } = signedRequest({
+  const body = JSON.stringify({
+    system: [{ text: SYSTEM }],
+    messages: [{ role: 'user', content: [{ text: 'Anuncio: ' + transcript }] }],
+    inferenceConfig: { maxTokens: 400, temperature: 0 },
+  });
+
+  // Rareza de la firma: el ':' del id del modelo va codificado (%3A) al firmar,
+  // pero la ruta se envía con el ':' tal cual. Probado contra Bedrock: otra combinación da 403.
+  const modeloCrudo = String(BEDROCK_MODEL_ID);
+  const modelFirma = modeloCrudo.replace(/:/g, '%3A');
+  const creds = await getCredentials();
+  const req = signedRequest({
     service: 'bedrock',
     region: REGION,
     method: 'POST',
     host: 'bedrock-runtime.' + REGION + '.amazonaws.com',
-    path: '/model/' + encodeURIComponent(BEDROCK_MODEL_ID) + '/invoke',
+    path: '/model/' + modelFirma + '/converse',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body,
-  });
-  const r = await fetch(url, { method: 'POST', headers, body });
-  const text = await r.text();
-  if (!r.ok) throw new Error('Bedrock ' + r.status + ' ' + text.slice(0, 400));
-  const data = JSON.parse(text);
-  const out = (data.content || []).map(c => c.text || '').join('').trim();
+  }, creds);
+
+  const res = await rawRequest({ host: 'bedrock-runtime.' + REGION + '.amazonaws.com', path: '/model/' + modeloCrudo + '/converse', method: 'POST', headers: req.headers, body });
+  if (res.status < 200 || res.status >= 300) throw new Error('Bedrock ' + res.status + ' ' + res.text.slice(0, 400));
+  const data = JSON.parse(res.text);
+  const out = ((data.output && data.output.message && data.output.message.content) || [])
+    .map((c) => c.text || '').join('').trim();
   const json = out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1);
   return JSON.parse(json);
 }

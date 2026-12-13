@@ -3,6 +3,7 @@
 // Trabajo por lotes: el audio ya está en S3, se lanza el job y se consulta hasta que termina.
 // Punto de conexión: server.js, handleAnnounce(), cuando llega audio en vez de texto.
 const { signedRequest } = require('./sigv4');
+const { getCredentials } = require('./creds');
 const { getObjectText } = require('./s3');
 const { REGION, TRANSCRIBE_LANGUAGE } = require('./config');
 
@@ -18,6 +19,7 @@ async function startJob(jobName, mediaUri) {
     '<MediaFormat>wav</MediaFormat>' +
     '<Media><MediaFileUri>' + xmlEscape(mediaUri) + '</MediaFileUri></Media>' +
     '</StartTranscriptionJobRequest>';
+  const creds = await getCredentials();
   const { url, headers } = signedRequest({
     service: 'transcribe',
     region: REGION,
@@ -36,7 +38,8 @@ async function waitForJob(jobName, opts) {
   const tries = (opts && opts.tries) || 30;
   const delayMs = (opts && opts.delayMs) || 2000;
   for (let i = 0; i < tries; i++) {
-    const { url, headers } = signedRequest({
+    const creds = await getCredentials();
+  const { url, headers } = signedRequest({
       service: 'transcribe',
       region: REGION,
       method: 'GET',
