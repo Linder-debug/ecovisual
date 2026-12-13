@@ -16,7 +16,7 @@ async function putObject(key, buffer, contentType) {
     path: '/' + key,
     headers: { 'content-type': contentType || 'application/octet-stream' },
     body,
-  });
+  }, creds);
   const r = await fetch(url, { method: 'PUT', headers, body });
   if (!r.ok) throw new Error('S3 putObject ' + r.status + ' ' + (await r.text()).slice(0, 300));
   return 's3://' + BUCKET + '/' + key;
@@ -30,7 +30,7 @@ async function getObjectText(key) {
     method: 'GET',
     host: BUCKET + '.s3.' + REGION + '.amazonaws.com',
     path: '/' + key,
-  });
+  }, creds);
   const r = await fetch(url, { headers });
   if (!r.ok) throw new Error('S3 getObject ' + r.status);
   return await r.text();

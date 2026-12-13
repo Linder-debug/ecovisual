@@ -28,7 +28,7 @@ async function startJob(jobName, mediaUri) {
     path: '/',
     headers: { 'content-type': 'application/x-amz-json-1.1' },
     body,
-  });
+  }, creds);
   const r = await fetch(url, { method: 'POST', headers, body });
   if (!r.ok) throw new Error('Transcribe start ' + r.status + ' ' + (await r.text()).slice(0, 300));
   return jobName;
@@ -45,7 +45,7 @@ async function waitForJob(jobName, opts) {
       method: 'GET',
       host: 'transcribe.' + REGION + '.amazonaws.com',
       path: '/transcription-jobs/' + encodeURIComponent(jobName),
-    });
+    }, creds);
     const r = await fetch(url, { headers });
     const text = await r.text();
     if (!r.ok) throw new Error('Transcribe get ' + r.status + ' ' + text.slice(0, 300));

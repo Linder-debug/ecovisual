@@ -25,7 +25,7 @@ async function publish(subject, message) {
     path: '/',
     headers: { 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },
     body,
-  });
+  }, creds);
   const r = await fetch(url, { method: 'POST', headers, body });
   if (!r.ok) throw new Error('SNS ' + r.status + ' ' + (await r.text()).slice(0, 300));
   const text = await r.text();
