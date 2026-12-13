@@ -5,7 +5,7 @@ Los anuncios de un aeropuerto, una clínica o una oficina se dan por audio. Una 
 EcoVisual escucha los anuncios, entiende qué se está anunciando y a quién afecta, y le muestra a cada persona solo lo suyo, con la acción concreta. Los demás no reciben nada.
 
 **Reto:** Hackathon AWS desde cero (Código Facilito + AWS), vertical **Impacto social**.
-**Equipo:** Individual D485.
+**Participación:** individual (equipo Individual D485).
 
 ## La vuelta que la hace distinta
 
@@ -33,6 +33,8 @@ Para verla en local: `node server.js` y abrir `http://localhost:3000/demo.html`.
 | **Amazon Bedrock** | Entender el anuncio y decidir a quién afecta, devolviendo un JSON con tipo, referencia, resumen y acción | `aws/bedrock.js` (`classifyWithBedrock`), conectado en `aws/provider.js` (`classify`) |
 | **Amazon S3** | Guardar el audio de cada anuncio y el historial en JSON | `aws/s3.js` (`putObject`), usado en `handleAnnounce` para `anuncios/` y `historial/` |
 | **Amazon SNS** | Avisar al afectado aunque no tenga la pestaña abierta | `aws/sns.js` (`publish`), disparado en `handleAnnounce` después de calcular los afectados |
+
+El proyecto usa **AWS como servicio principal**: sin AWS no hay transcripción, ni clasificación con modelo, ni historial, ni aviso al ausente. La demo además corre en modo local sin credenciales, para que cualquiera pueda probarla sin cuenta.
 
 La firma de las cuatro llamadas está en `aws/sigv4.js`: el proyecto habla con AWS sin SDK, con Node puro, para que el repo corra en cualquier lado sin instalar dependencias.
 
@@ -92,4 +94,4 @@ Rutas:
 
 ## Autoría
 
-Trabajo original del equipo, desarrollado dentro del periodo oficial del hackathon (11–14 de diciembre de 2026). No se presenta en otro concurso.
+Trabajo original, desarrollado de forma individual dentro del periodo oficial del hackathon (11–14 de diciembre de 2026). No se presenta en otro concurso.

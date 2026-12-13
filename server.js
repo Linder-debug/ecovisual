@@ -67,7 +67,11 @@ async function handleAnnounce(body) {
     const uri = await s3.putObject(audioKey, buf, 'audio/wav');
     text = await transcribeS3Object(uri, 'ecovisual-' + Date.now());
   }
-  if (!text.trim()) throw new Error('anuncio vacío');
+  if (!text.trim()) {
+    throw new Error(body.audioBase64
+      ? 'El audio necesita AWS configurado (Transcribe). Escribe el anuncio o completa las credenciales.'
+      : 'anuncio vacío');
+  }
 
   const parsed = await classify(text);
   const ann = Object.assign({ id: crypto.randomUUID(), ts: new Date().toISOString(), raw: text, audioKey }, parsed, { delivered: [] });

@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header><div class="logo">EV</div><div><h1>Cabina del establecimiento</h1><div class="sub">Anuncia por micrófono o escribe el aviso</div></div></header>
+<header><div class="logo">EV</div><div><h1>Cabina del establecimiento</h1><div class="sub">Anuncia por micrófono o escribe el aviso <span class="badge" id="engine">motor…</span></div></div></header>
 <main>
   <div class="card">
     <label for="text">Anuncio</label>
@@ -24,6 +24,7 @@
     <div class="list" id="hist"></div>
   </div>
 </main>
+<script src="/recorder.js"></script>
 <script>
 const $ = (s)=>document.querySelector(s);
 let rec = null;
@@ -49,26 +50,53 @@ async function load(){
   ).join('') || '<div class="item">Sin anuncios todavía</div>';
 }
 
-$('#mic').addEventListener('click', () => {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { $('#out').textContent = 'Este navegador no tiene reconocimiento de voz; escribe el anuncio.'; return; }
-  if (rec) { rec.stop(); rec = null; $('#mic').classList.remove('rec'); return; }
-  rec = new SR();
-  rec.lang = 'es-PE';
-  rec.continuous = false;
-  rec.interimResults = false;
-  $('#mic').classList.add('rec');
-  $('#out').textContent = 'Escuchando el micrófono…';
-  rec.onresult = (e) => {
-    const t = e.results[0][0].transcript;
+// Micrófono: con AWS configurado graba y manda el audio (Transcribe);
+// sin AWS usa el reconocimiento del navegador para que la demo siga funcionando.
+let grabando = null;
+$('#mic').addEventListener('click', async () => {
+  if (grabando) {
+    const audio = await grabando.stop();
+    grabando = null;
+    $('#mic').classList.remove('rec');
+    $('#mic').textContent = '🎙 Escuchar micrófono';
+    $('#out').textContent = 'Procesando el audio…';
+    try {
+      const r = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ audioBase64: audio.base64 }) });
+      const d = await r.json();
+      if (d.announcement) {
+        $('#text').value = d.announcement.raw;
+        $('#out').innerHTML = 'Transcrito y emitido: <b>' + d.announcement.summary + '</b> · entregado a ' + d.deliveredTo + ' persona(s)';
+        load();
+      } else {
+        $('#out').textContent = 'No se pudo procesar el audio: ' + (d.error || 'error');
+      }
+    } catch (e) { $('#out').textContent = 'Error: ' + e.message; }
+    return;
+  }
+  const usaAws = await EcoRecorder.engineIsAws();
+  if (usaAws && navigator.mediaDevices) {
+    grabando = await EcoRecorder.recordAudio();
+    $('#mic').classList.add('rec');
+    $('#mic').textContent = '⏹ Detener y emitir';
+    $('#out').textContent = 'Grabando el anuncio… vuelve a tocar para emitirlo.';
+    return;
+  }
+  $('#out').textContent = 'Escuchando con el reconocimiento del navegador…';
+  try {
+    const t = await EcoRecorder.browserSpeech();
     $('#text').value = t;
     $('#out').textContent = 'Escuché: ' + t;
     send(t);
-  };
-  rec.onerror = (e) => { $('#out').textContent = 'Error de micrófono: ' + e.error; $('#mic').classList.remove('rec'); rec = null; };
-  rec.onend = () => { $('#mic').classList.remove('rec'); rec = null; };
-  rec.start();
+  } catch (e) {
+    $('#out').textContent = 'Micrófono no disponible (' + e.message + '); escribe el anuncio.';
+  }
 });
+
+// Muestra con qué motor corre la demo: es lo que el jurado tiene que ver.
+fetch('/api/status').then(r => r.json()).then(d => {
+  $('#engine').textContent = d.engine === 'aws' ? 'motor: AWS' : 'motor: local';
+  $('#engine').className = 'badge' + (d.engine === 'aws' ? ' ok' : '');
+}).catch(() => {});
 
 $('#clear').addEventListener('click', async () => {
   await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text: '' }) }).catch(()=>{});
