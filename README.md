@@ -13,7 +13,7 @@ No es subtitular: es filtrar por relevancia. Cada persona registra su vuelo, su 
 
 ## Demo
 
-- Demo en línea: http://100.26.54.187:3000 (EC2 t3.micro, us-east-1, con rol de instancia)
+- Demo en línea: http://18.207.168.175:3000 (EC2 t3.micro, us-east-1, con rol de instancia)
 - Video: `{{VIDEO_URL}}`
 
 Para verla en local: `node server.js` y abrir `http://localhost:3000/demo.html`.
