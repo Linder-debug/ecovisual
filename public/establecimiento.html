@@ -32,7 +32,8 @@ let rec = null;
 $('#send').addEventListener('click', send);
 
 async function send(text){
-  const t = (text || $('#text').value || '').trim();
+  // Si viene del clic, el argumento es el evento, no el texto.
+  const t = (typeof text === 'string' ? text : ($('#text').value || '')).trim();
   if (!t) return;
   const r = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text: t }) });
   const d = await r.json();
