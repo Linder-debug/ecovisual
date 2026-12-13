@@ -52,7 +52,8 @@ function isRelevant(user, ann) {
     (user.kind === 'tramite' && (ann.type === 'tramite' || ann.type === 'cita')) ||
     (user.kind === 'persona' && ann.type === 'persona');
   if (!kindMatch) return false;
-  return !!ann.ref && String(ann.ref).toUpperCase() === ref;
+  // La referencia se compara sin espacios: "JULIO RAMOS" y "JULIORAMOS" son la misma persona.
+  return !!ann.ref && String(ann.ref).toUpperCase().replace(/\s+/g, '') === ref;
 }
 
 // ---------- un anuncio: audio o texto -> clasificar -> entregar ----------
