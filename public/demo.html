@@ -49,7 +49,7 @@
       </div>
     </div>
   </div>
-  <p class="foot">Demo local (sin AWS todavía). En la versión final: Transcribe para el audio, Bedrock para entender el anuncio y decidir a quién afecta, S3 para el historial y SNS para el aviso.</p>
+  <p class="foot" id="pie">EcoVisual · hackatón AWS desde cero · Código Facilito · reto Impacto social</p>
 </main>
 <script>
 const $ = (s)=>document.querySelector(s);
@@ -103,6 +103,15 @@ $('#mic').addEventListener('click', () => {
   rec.onresult = (e) => { $('#text').value = e.results[0][0].transcript; emit(); };
   rec.start();
 });
+
+// El pie dice la verdad de lo que está corriendo: AWS o reglas locales.
+fetch('/api/status').then((r) => r.json()).then((s) => {
+  const pie = document.getElementById('pie');
+  if (!pie) return;
+  pie.textContent = s.engine === 'aws'
+    ? 'Corriendo en AWS (' + (s.model || 'Bedrock') + '): Bedrock entiende el anuncio y decide a quién afecta, S3 guarda el historial y SNS avisa al que no está mirando.'
+    : 'Modo local sin AWS: las reglas de lib/parse.js clasifican el anuncio. Con AWS configurado, Bedrock clasifica, S3 guarda el historial y SNS avisa.';
+}).catch(() => {});
 
 boot();
 </script>
