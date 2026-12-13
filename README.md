@@ -57,7 +57,7 @@ Honesto, porque el jurado puede probarlo:
 | **Bedrock** (Amazon Nova Lite, API Converse) | Probado contra AWS: el anuncio vuelve con `confidence: "bedrock"` y el JSON del modelo |
 | **S3** | Probado contra AWS: cada anuncio queda en `s3://ecovisual-1797203273606/historial/<id>.json` |
 | **SNS** | Probado contra AWS: la publicación devuelve `MessageId` del tema `ecovisual-alertas` |
-| **Transcribe** | Escrito y enchufado (audio → S3 → Transcribe), **sin probar con un audio real** |
+| **Transcribe** | Probado contra AWS con un audio real: el wav entra a S3, el job de Transcribe termina y el texto vuelve al clasificador (transcripción de prueba: "Hola. Hola, hola, hola.") |
 | Credenciales | La instancia usa un rol de IAM (IMDSv2): no hay claves guardadas en el servidor |
 | Modelos de Anthropic | Bloqueados en esta cuenta: Bedrock pide el formulario de caso de uso. Por eso el modelo es Nova Lite |
 
