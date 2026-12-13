@@ -16,6 +16,7 @@ const SYSTEM = [
   '"summary":"máximo 12 palabras, en mayúsculas, con la referencia y el cambio",',
   '"action":"una frase corta y concreta para la persona afectada"}',
   'No inventes datos que no estén en el anuncio. Si el anuncio no identifica a nadie, usa type "otro" y ref null.',
+  'Escribe el summary y el action en español correcto y sin faltas de ortografía; revisa cada palabra antes de responder.',
 ].join('\n');
 
 async function classifyWithBedrock(transcript) {
