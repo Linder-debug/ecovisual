@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EcoVisual · demo</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .stage{display:grid;grid-template-columns:1.05fr .95fr;gap:22px;align-items:start}
+  .phone{background:#000;border-radius:34px;padding:12px;border:1px solid #2b3552;max-width:360px;margin:0 auto}
+  .screen{background:#0b1020;border-radius:26px;padding:18px;min-height:430px}
+  .est{border:1px solid var(--line);border-radius:16px;padding:16px;background:#101830}
+  .est h3{margin:0 0 6px;font-size:16px}
+  .who{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:12px}
+  .pill{background:#0e1428;border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:12px}
+  .muted{color:var(--muted);font-size:13px}
+  .count{font-size:12px;color:var(--muted);margin-top:10px}
+  .contrast{border:1px dashed var(--line);border-radius:14px;padding:12px;margin-top:16px;font-size:13px;color:var(--muted)}
+  .contrast b{color:var(--ink)}
+</style>
+</head>
+<body>
+<header><div class="logo">EV</div><div><h1>EcoVisual</h1><div class="sub">El anuncio se emite una vez; solo llega a quien le afecta</div></div></header>
+<main>
+  <div class="stage">
+    <div>
+      <div class="est">
+        <h3>Establecimiento · cabina de anuncios</h3>
+        <p class="muted">El operador habla por el micrófono o escribe el aviso.</p>
+        <textarea id="text">Atención pasajeros del vuelo LA2045 con destino Cusco: el vuelo cambia de puerta 12 a puerta 18.</textarea>
+        <div class="row">
+          <button class="primary" id="emit">🎙 Emitir anuncio</button>
+          <button class="ghost" id="mic">Usar micrófono</button>
+        </div>
+        <div class="count" id="count">Anuncios emitidos: 0</div>
+      </div>
+      <div class="contrast" id="contrast">
+        <b>Julio</b> · vuelo LA2001 · <span id="julio">esperando…</span>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="screen">
+        <div class="who"><span id="uname">Rosa</span><span class="pill" id="uref">vuelo LA2045</span></div>
+        <div id="ualerts"></div>
+        <div class="empty" id="uidle">Todavía no hay avisos para ti.</div>
+      </div>
+    </div>
+  </div>
+  <p class="foot">Demo local (sin AWS todavía). En la versión final: Transcribe para el audio, Bedrock para entender el anuncio y decidir a quién afecta, S3 para el historial y SNS para el aviso.</p>
+</main>
+<script>
+const $ = (s)=>document.querySelector(s);
+const KEY = (u) => (u.kind + ':' + String(u.ref||'').toUpperCase().replace(/\s+/g,'') + ':' + (u.name||'')).toLowerCase();
+let rosa = null, julio = null, es = null, emitted = 0;
+
+async function register(body){
+  const r = await fetch('/api/register', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  return (await r.json()).user;
+}
+
+async function boot(){
+  rosa = await register({ name:'Rosa', kind:'vuelo', ref:'LA2045' });
+  julio = await register({ name:'Julio', kind:'vuelo', ref:'LA2001' });
+  es = new EventSource('/api/stream?key=' + encodeURIComponent(KEY(rosa)));
+  es.onmessage = (ev) => {
+    let d; try { d = JSON.parse(ev.data); } catch(e){ return; }
+    if (d.kind !== 'alert') return;
+    const a = d.announcement;
+    $('#uidle').style.display = 'none';
+    const div = document.createElement('div');
+    div.className = 'alert';
+    div.innerHTML = '<div class="big">' + a.summary + '</div>' + (a.action ? '<div class="act">' + a.action + '</div>' : '');
+    $('#ualerts').prepend(div);
+    if (navigator.vibrate) navigator.vibrate([200,100,200]);
+    $('#julio').textContent = 'sin avisos · 0 mensajes';
+    if (es) { es.close(); es = null; }   // la demo se queda quieta para poder capturarla
+  };
+  await new Promise(r => setTimeout(r, 700));
+  await emit();
+}
+
+async function emit(){
+  const text = $('#text').value.trim();
+  if (!text) return;
+  const r = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text }) });
+  const d = await r.json();
+  emitted++;
+  $('#count').textContent = 'Anuncios emitidos: ' + emitted + ' · entregado a ' + d.deliveredTo + ' persona(s)';
+}
+
+$('#emit').addEventListener('click', emit);
+$('#mic').addEventListener('click', () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('#count').textContent = 'Este navegador no tiene micrófono disponible; escribe el anuncio.'; return; }
+  const rec = new SR(); rec.lang='es-PE';
+  rec.onresult = (e) => { $('#text').value = e.results[0][0].transcript; emit(); };
+  rec.start();
+});
+
+boot();
+</script>
+</body>
+</html>

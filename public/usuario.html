@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EcoVisual · Usuario</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><div class="logo">EV</div><div><h1>Mi pantalla</h1><div class="sub" id="status">Sin registrar</div></div></header>
+<main>
+  <div class="card" id="formCard">
+    <label for="name">Tu nombre</label>
+    <input id="name" placeholder="Ej. Rosa" autocomplete="off">
+    <label for="kind">Qué estás esperando</label>
+    <select id="kind">
+      <option value="vuelo">Un vuelo</option>
+      <option value="cita">Una cita</option>
+      <option value="tramite">Un trámite</option>
+      <option value="persona">Que me llamen por mi nombre</option>
+    </select>
+    <label for="ref">Referencia (vuelo, turno o tu nombre)</label>
+    <input id="ref" placeholder="Ej. LA2045" autocomplete="off">
+    <div class="row"><button class="primary" id="reg">Empezar a escuchar</button></div>
+    <p class="foot">Solo te va a llegar lo que coincida con tu referencia. Nada más.</p>
+  </div>
+  <div id="alerts"></div>
+  <div class="empty" id="idle">Todavía no hay avisos para ti.</div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+let user = null, es = null;
+const KEY = (u) => (u.kind + ':' + String(u.ref||'').toUpperCase().replace(/\s+/g,'') + ':' + (u.name||'')).toLowerCase();
+
+$('#reg').addEventListener('click', async () => {
+  const body = { name: $('#name').value.trim(), kind: $('#kind').value, ref: $('#ref').value.trim() };
+  if (!body.name || !body.ref) { alert('Falta tu nombre o la referencia'); return; }
+  const r = await fetch('/api/register', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!d.user) { alert('No se pudo registrar'); return; }
+  user = d.user;
+  localStorage.setItem('ev_user', JSON.stringify(user));
+  start();
+});
+
+function start(){
+  $('#formCard').style.display = 'none';
+  $('#status').innerHTML = 'Escuchando · <b>' + user.name + '</b> · ' + user.kind + ' ' + user.ref + ' <span class="badge ok">en línea</span>';
+  if (es) es.close();
+  es = new EventSource('/api/stream?key=' + encodeURIComponent(KEY(user)));
+  es.onmessage = (ev) => {
+    let d; try { d = JSON.parse(ev.data); } catch(e){ return; }
+    if (d.kind === 'alert') show(d.announcement);
+  };
+}
+
+function show(a){
+  $('#idle').style.display = 'none';
+  const div = document.createElement('div');
+  div.className = 'alert';
+  div.innerHTML = '<div class="big">' + a.summary + '</div>' + (a.action ? '<div class="act">' + a.action + '</div>' : '');
+  $('#alerts').prepend(div);
+  if (navigator.vibrate) navigator.vibrate([200,100,200]);
+}
+
+// reconectar si la pestaña se recarga
+const saved = localStorage.getItem('ev_user');
+if (saved) { try { user = JSON.parse(saved); start(); } catch(e){} }
+
+// modo demo: ?demo=1 registra a Rosa (vuelo LA2045) y pide un anuncio de ejemplo.
+// Pasa por los mismos endpoints que el establecimiento; no hay datos falsos en pantalla.
+const q = new URLSearchParams(location.search);
+if (q.get('demo') === '1') {
+  (async () => {
+    const body = { name:'Rosa', kind:'vuelo', ref:'LA2045' };
+    const r = await fetch('/api/register', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const d = await r.json();
+    user = d.user; localStorage.setItem('ev_user', JSON.stringify(user)); start();
+    await new Promise(res => setTimeout(res, 800));
+    await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ text:'Atención pasajeros del vuelo LA2045 con destino Cusco: el vuelo cambia de puerta 12 a puerta 18.' }) });
+  })();
+}
+</script>
+</body>
+</html>

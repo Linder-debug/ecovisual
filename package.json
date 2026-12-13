@@ -1,0 +1,10 @@
+{
+  "name": "ecovisual",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Anuncios filtrados por relevancia para personas sordas",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EcoVisual · Establecimiento</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><div class="logo">EV</div><div><h1>Cabina del establecimiento</h1><div class="sub">Anuncia por micrófono o escribe el aviso</div></div></header>
+<main>
+  <div class="card">
+    <label for="text">Anuncio</label>
+    <textarea id="text">Atención pasajeros del vuelo LA2045 con destino Cusco: el vuelo cambia de puerta 12 a puerta 18.</textarea>
+    <div class="row">
+      <button class="primary" id="send">Emitir anuncio</button>
+      <button class="mic" id="mic">🎙 Escuchar micrófono</button>
+      <button class="ghost" id="clear">Limpiar historial</button>
+    </div>
+    <p class="foot" id="out"></p>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <div class="sub">Historial de anuncios emitidos</div>
+    <div class="list" id="hist"></div>
+  </div>
+</main>
+<script>
+const $ = (s)=>document.querySelector(s);
+let rec = null;
+
+$('#send').addEventListener('click', send);
+
+async function send(text){
+  const t = (text || $('#text').value || '').trim();
+  if (!t) return;
+  const r = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text: t }) });
+  const d = await r.json();
+  $('#out').innerHTML = d.announcement
+    ? 'Emitido: <b>' + d.announcement.summary + '</b> · entregado a ' + d.deliveredTo + ' persona(s)'
+    : 'No se pudo emitir';
+  load();
+}
+
+async function load(){
+  const r = await fetch('/api/history');
+  const d = await r.json();
+  $('#hist').innerHTML = d.announcements.map(a =>
+    '<div class="item"><b>' + a.summary + '</b><span class="badge">' + a.type + '</span><br>' + a.raw + '</div>'
+  ).join('') || '<div class="item">Sin anuncios todavía</div>';
+}
+
+$('#mic').addEventListener('click', () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('#out').textContent = 'Este navegador no tiene reconocimiento de voz; escribe el anuncio.'; return; }
+  if (rec) { rec.stop(); rec = null; $('#mic').classList.remove('rec'); return; }
+  rec = new SR();
+  rec.lang = 'es-PE';
+  rec.continuous = false;
+  rec.interimResults = false;
+  $('#mic').classList.add('rec');
+  $('#out').textContent = 'Escuchando el micrófono…';
+  rec.onresult = (e) => {
+    const t = e.results[0][0].transcript;
+    $('#text').value = t;
+    $('#out').textContent = 'Escuché: ' + t;
+    send(t);
+  };
+  rec.onerror = (e) => { $('#out').textContent = 'Error de micrófono: ' + e.error; $('#mic').classList.remove('rec'); rec = null; };
+  rec.onend = () => { $('#mic').classList.remove('rec'); rec = null; };
+  rec.start();
+});
+
+$('#clear').addEventListener('click', async () => {
+  await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text: '' }) }).catch(()=>{});
+  $('#hist').innerHTML = '';
+});
+
+load();
+</script>
+</body>
+</html>
