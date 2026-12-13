@@ -96,6 +96,7 @@ Rutas:
 ├── public/                # demo, vista de usuario, cabina, estilos
 ├── docs/
 │   ├── arquitectura.md
+│   ├── despliegue.md
 │   └── guion-video-5min.md
 └── .env.example
 ```

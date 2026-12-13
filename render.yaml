@@ -1,0 +1,22 @@
+# Respaldo de despliegue: Render (solo si la cuenta de AWS no está lista a tiempo).
+# La ruta principal es AWS (App Runner o EC2); ver docs/despliegue.md.
+services:
+  - type: web
+    name: ecovisual
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    envVars:
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_S3_BUCKET
+        sync: false
+      - key: BEDROCK_MODEL_ID
+        sync: false
+      - key: SNS_TOPIC_ARN
+        sync: false
