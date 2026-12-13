@@ -32,6 +32,9 @@
           <button class="primary" id="emit">🎙 Emitir anuncio</button>
           <button class="ghost" id="mic">Usar micrófono</button>
         </div>
+        <div class="row">
+          <button class="ghost" id="ex2">Ejemplo: llamado por nombre</button>
+        </div>
         <div class="count" id="count">Anuncios emitidos: 0</div>
       </div>
       <div class="contrast" id="contrast">
@@ -89,6 +92,10 @@ async function emit(){
 }
 
 $('#emit').addEventListener('click', emit);
+$('#ex2').addEventListener('click', () => {
+  $('#text').value = 'Se solicita a Rosa Quispe acercarse a la ventanilla 4.';
+  emit();
+});
 $('#mic').addEventListener('click', () => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { $('#count').textContent = 'Este navegador no tiene micrófono disponible; escribe el anuncio.'; return; }

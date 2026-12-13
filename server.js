@@ -12,7 +12,7 @@ const sns = require('./aws/sns');
 const { transcribeS3Object } = require('./aws/transcribe');
 
 const PORT = process.env.PORT || 3000;
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -155,6 +155,15 @@ const server = http.createServer(async (req, res) => {
       ref: String(b.ref).slice(0, 40).toUpperCase(),
       createdAt: new Date().toISOString(),
     };
+    // Si la misma persona se registra dos veces, se actualiza en vez de duplicarse.
+    const previo = state.users.find((u) => userKey(u) === userKey(user));
+    if (previo) {
+      previo.name = user.name;
+      previo.ref = user.ref;
+      previo.kind = user.kind;
+      saveState();
+      return json(res, 200, { user: previo, actualizado: true });
+    }
     state.users.push(user);
     saveState();
     return json(res, 200, { user });
