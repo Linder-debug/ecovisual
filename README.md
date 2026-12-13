@@ -13,7 +13,7 @@ No es subtitular: es filtrar por relevancia. Cada persona registra su vuelo, su 
 
 ## Demo
 
-- Demo en línea: `{{DEMO_URL}}`
+- Demo en línea: http://100.26.54.187:3000 (EC2 t3.micro, us-east-1, con rol de instancia)
 - Video: `{{VIDEO_URL}}`
 
 Para verla en local: `node server.js` y abrir `http://localhost:3000/demo.html`.
@@ -54,7 +54,12 @@ Honesto, porque el jurado puede probarlo:
 | Clasificación local del anuncio (cambio de puerta, retraso, cancelación, embarque, cita, trámite, llamado por nombre) | Probado con casos reales en español |
 | Filtro de relevancia y entrega solo al afectado | Probado de punta a punta: dos usuarios conectados, un anuncio, solo uno lo recibe |
 | Aviso en vivo en el navegador y vibración | Probado en escritorio; la vibración depende del teléfono |
-| Transcribe, Bedrock, S3, SNS | Escritos y enchufados, **sin probar contra AWS todavía**: falta la cuenta con credenciales |
+| **Bedrock** (Amazon Nova Lite, API Converse) | Probado contra AWS: el anuncio vuelve con `confidence: "bedrock"` y el JSON del modelo |
+| **S3** | Probado contra AWS: cada anuncio queda en `s3://ecovisual-1797203273606/historial/<id>.json` |
+| **SNS** | Probado contra AWS: la publicación devuelve `MessageId` del tema `ecovisual-alertas` |
+| **Transcribe** | Escrito y enchufado (audio → S3 → Transcribe), **sin probar con un audio real** |
+| Credenciales | La instancia usa un rol de IAM (IMDSv2): no hay claves guardadas en el servidor |
+| Modelos de Anthropic | Bloqueados en esta cuenta: Bedrock pide el formulario de caso de uso. Por eso el modelo es Nova Lite |
 
 ## Pruebas
 
