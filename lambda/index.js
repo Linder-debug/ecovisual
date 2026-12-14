@@ -494,7 +494,10 @@ async function websocket(event) {
 }
 
 exports.handler = async (event) => {
-  if (event.requestContext && event.requestContext.routeKey) return websocket(event);
+  // Ojo: las rutas HTTP de API Gateway v2 también traen routeKey ("$default").
+  // WebSocket se distingue porque NO trae requestContext.http.
+  const ctx = event.requestContext || {};
+  if (ctx.routeKey && !ctx.http) return websocket(event);
   try {
     return await http(event);
   } catch (e) {

@@ -129,8 +129,14 @@ async function crearTablas() {
 function empaquetar() {
   const zip = '/tmp/ecovisual-lambda.zip';
   try { fs.unlinkSync(zip); } catch (e) { /* no estaba */ }
-  const incluir = ['lambda/index.js', 'aws', 'lib'];
-  execFileSync('zip', ['-r', '-q', zip, ...incluir], { cwd: RAIZ });
+  const stage = '/tmp/ecovisual-paquete';
+  fs.rmSync(stage, { recursive: true, force: true });
+  fs.mkdirSync(stage, { recursive: true });
+  // index.js tiene que quedar en la raiz del zip: el handler es index.handler.
+  fs.copyFileSync(path.join(RAIZ, 'lambda/index.js'), path.join(stage, 'index.js'));
+  fs.cpSync(path.join(RAIZ, 'aws'), path.join(stage, 'aws'), { recursive: true });
+  fs.cpSync(path.join(RAIZ, 'lib'), path.join(stage, 'lib'), { recursive: true });
+  execFileSync('zip', ['-r', '-q', zip, '.'], { cwd: stage });
   return fs.readFileSync(zip);
 }
 
