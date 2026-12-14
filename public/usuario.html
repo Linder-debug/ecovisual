@@ -36,8 +36,8 @@
 </main>
 <script>
 const $ = (s) => document.querySelector(s);
-const API = '__API_URL__';           // vacío = mismo servidor (modo local)
-const WSURL = '__WS_URL__';
+const API_RAW = '__API_URL__';           // vacío = mismo servidor (modo local)
+const WS_RAW = '__WS_URL__';
 const api = (p) => (API || '') + p;
 
 let user = null, ws = null, timerPoll = null, ultimo = new Date(Date.now() - 60000).toISOString();

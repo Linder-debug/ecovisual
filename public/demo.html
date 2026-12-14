@@ -62,9 +62,12 @@
 </main>
 <script>
 const $ = (s)=>document.querySelector(s);
-const API = '__API_URL__';           // vacío = mismo servidor (modo local)
-const WSURL = '__WS_URL__';
+const API_RAW = '__API_URL__';           // vacío = mismo servidor (modo local)
+const WS_RAW = '__WS_URL__';
 // Todo lo que empieza con /api/ se manda a API Gateway cuando la página vive en S3.
+// Si el archivo se sirve tal cual (sin reemplazo del despliegue), se usa el mismo servidor.
+const API = API_RAW.indexOf('__') === 0 ? '' : API_RAW;
+const WSURL = WS_RAW.indexOf('__') === 0 ? '' : WS_RAW;
 const _fetch = window.fetch.bind(window);
 window.fetch = (u, o) => _fetch((API && typeof u === 'string' && u.indexOf('/api/') === 0) ? API + u.slice(4) : u, o);
 
