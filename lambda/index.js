@@ -87,7 +87,7 @@ async function entregar(ann, afectados) {
         summary: (t && t.summary) || ann.summary,
         action: (t && t.action) || ann.action,
         ref: ann.ref, type: ann.type, lang,
-        iaCalls: ann.iaInferences || 0, deliveries: ann.delivered.length,
+        iaCalls: ann.iaInferences || 0, deliveries: ann.recipientsFound || 0,
       },
     };
     if (!T || !config.WS_ENDPOINT) continue;
@@ -266,7 +266,7 @@ async function validar(body) {
     const dims = { Establecimiento: estId };
     await cloudwatch.putMetrics([
       { nombre: 'AnunciosProcesados', valor: 1, unidad: 'Count', dimensiones: dims },
-      { nombre: 'Entregas', valor: ann.delivered.length, unidad: 'Count', dimensiones: dims },
+      { nombre: 'EnviosWebSocket', valor: ann.delivered.length, unidad: 'Count', dimensiones: dims },
       { nombre: 'InterpretacionesIA', valor: ann.iaInferences, unidad: 'Count', dimensiones: dims },
       { nombre: 'IntentosIA', valor: ann.iaAttempts, unidad: 'Count', dimensiones: dims },
       { nombre: 'Destinatarios', valor: ann.recipientsFound, unidad: 'Count', dimensiones: dims },
@@ -525,8 +525,8 @@ async function http(event) {
         intentosIA: anns.reduce((n, a) => n + (a.intentosIA || 0), 0),
         interpretaciones: anns.reduce((n, a) => n + (a.interpretaciones || 0), 0),
         destinatarios: anns.reduce((n, a) => n + (a.destinatarios || 0), 0),
-        envios: anns.reduce((n, a) => n + (a.envios || 0), 0),
-        recepciones: recibos.length,
+        enviosWebSocket: anns.reduce((n, a) => n + (a.envios || 0), 0),
+        recepcionesConfirmadas: recibos.length,
         latenciaMs: anns.length ? Math.round(anns.reduce((n, a) => n + (a.latenciaMs || 0), 0) / anns.length) : 0,
         confirmaciones: confs.length,
       },
@@ -537,7 +537,8 @@ async function http(event) {
       const dims = { Establecimiento: estId };
       salida.cloudwatch = {
         anuncios: await cloudwatch.sum('AnunciosProcesados', 3, dims),
-        entregas: await cloudwatch.sum('Entregas', 3, dims),
+        enviosWebSocket: await cloudwatch.sum('EnviosWebSocket', 3, dims),
+        recepcionesConfirmadas: await cloudwatch.sum('RecepcionesConfirmadas', 3, dims),
         interpretaciones: await cloudwatch.sum('InterpretacionesIA', 3, dims),
       };
     } catch (e) { salida.cloudwatchError = e.message.slice(0, 160); }
