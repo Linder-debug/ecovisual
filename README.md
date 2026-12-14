@@ -36,7 +36,7 @@ Dos despliegues, el mismo código:
 
 Para verla en local: `node server.js` y abrir `http://localhost:3000/demo.html`.
 
-Video de la demo: pendiente de subir.
+Video de la demo (3:14): https://youtu.be/0ZcOZ1mm34w
 
 ## Cómo funciona
 
