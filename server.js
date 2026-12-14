@@ -319,11 +319,13 @@ async function validar(body) {
   if (config.TABLES.usuarios && ann.ref) {
     try {
       const filas = await dynamo.queryAll(config.TABLES.usuarios, 'REF#' + ann.estId + '#' + ann.ref, 'USER#', 500);
+      // La consulta se informa aunque devuelva 0 filas: así se ve que sí se preguntó
+      // a DynamoDB y que la referencia no tenía a nadie, en vez de parecer que falló.
+      fuente = 'dynamodb (REF#' + ann.estId + '#' + ann.ref + ', ' + filas.length + ' leidos)';
       if (filas.length) {
         afectados = filas
           .map((f) => ({ id: f.id, name: f.nombre, kind: f.kind, ref: f.ref, lang: f.lang, estId: f.estId || ann.estId }))
           .filter((u) => isRelevant(u, ann));
-        fuente = 'dynamodb (REF#' + ann.estId + '#' + ann.ref + ', ' + filas.length + ' leidos)';
       }
     } catch (e) {
       console.error('DynamoDB por vuelo:', e.message);
