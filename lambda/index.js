@@ -87,7 +87,7 @@ async function entregar(ann, afectados) {
         summary: (t && t.summary) || ann.summary,
         action: (t && t.action) || ann.action,
         ref: ann.ref, type: ann.type, lang,
-        iaCalls: 1, deliveries: afectados.length,
+        iaCalls: ann.iaCalls || 0, deliveries: afectados.length,
       },
     };
     if (!T || !config.WS_ENDPOINT) continue;
@@ -147,7 +147,7 @@ async function interpretar(body) {
 
   const ann = Object.assign({
     id: crypto.randomUUID(), estId, ts: new Date().toISOString(),
-    raw: text, audioKey, latencyMs, iaCalls: 1, translateCalls: 0, estado: 'pendiente',
+    raw: text, audioKey, latencyMs, iaCalls: parsed.bedrockCalls || 0, translateCalls: 0, estado: 'pendiente',
   }, parsed);
 
   // Todos los de ese lugar; la relevancia decide a quién llegaría.
@@ -159,7 +159,7 @@ async function interpretar(body) {
   try {
     await dynamo.put(config.TABLES.anuncios, 'EST#' + estId, 'ANN#' + ann.ts + '#' + ann.id, {
       summary: ann.summary, action: ann.action || '', ref: ann.ref || '', tipo: ann.type,
-      raw: text, ts: ann.ts, estado: 'pendiente', entregas: 0, interpretaciones: 1,
+      raw: text, ts: ann.ts, estado: 'pendiente', entregas: 0, interpretaciones: ann.iaCalls,
       latenciaMs: latencyMs, confidence: ann.confidence || '',
     });
   } catch (e) { console.error('DynamoDB pendiente:', e.message); }
@@ -187,7 +187,7 @@ async function validar(body) {
     ref: String(body.ref || fila.ref || '').toUpperCase().slice(0, 40),
     type: fila.tipo || 'otro',
     latencyMs: fila.latenciaMs || 0,
-    iaCalls: 1,
+    iaCalls: fila.interpretaciones || 0,
     estado: 'enviado',
   };
 
@@ -212,7 +212,7 @@ async function validar(body) {
   try {
     await dynamo.put(config.TABLES.anuncios, 'EST#' + estId, 'ANN#' + ann.ts + '#' + ann.id, {
       summary: ann.summary, action: ann.action || '', ref: ann.ref || '', tipo: ann.type,
-      entregas: afectados.length, interpretaciones: 1, latenciaMs: ann.latencyMs, ts: ann.ts,
+      entregas: ann.delivered.length, interpretaciones: ann.iaCalls, latenciaMs: ann.latencyMs, ts: ann.ts,
       raw: ann.raw || '', estado: 'enviado', confidence: 'validado',
     });
   } catch (e) { console.error('DynamoDB anuncio:', e.message); }
@@ -221,8 +221,8 @@ async function validar(body) {
     const dims = { Establecimiento: estId };
     await cloudwatch.putMetrics([
       { nombre: 'AnunciosProcesados', valor: 1, unidad: 'Count', dimensiones: dims },
-      { nombre: 'Entregas', valor: afectados.length, unidad: 'Count', dimensiones: dims },
-      { nombre: 'InterpretacionesIA', valor: 1, unidad: 'Count', dimensiones: dims },
+      { nombre: 'Entregas', valor: ann.delivered.length, unidad: 'Count', dimensiones: dims },
+      { nombre: 'InterpretacionesIA', valor: ann.iaCalls, unidad: 'Count', dimensiones: dims },
       { nombre: 'LatenciaInterpretacion', valor: ann.latencyMs || 0, unidad: 'Milliseconds', dimensiones: dims },
       { nombre: 'Validaciones', valor: 1, unidad: 'Count', dimensiones: dims },
     ]);
@@ -237,7 +237,7 @@ async function validar(body) {
       await postToConnection(c.sk.replace('CONN#', ''), {
         kind: 'announcement',
         announcement: { id: ann.id, ts: ann.ts, summary: ann.summary, action: ann.action, ref: ann.ref,
-          deliveries: afectados.length, iaCalls: 1, latencyMs: ann.latencyMs, translateCalls: ann.translateCalls },
+          deliveries: ann.delivered.length, iaCalls: ann.iaCalls, latencyMs: ann.latencyMs, translateCalls: ann.translateCalls },
       }).catch(() => {});
     }
   }
@@ -247,7 +247,7 @@ async function validar(body) {
     entregados: ann.delivered.length, traducciones: ann.translateCalls,
   }));
 
-  return { announcement: ann, deliveredTo: afectados.length };
+  return { announcement: ann, deliveredTo: ann.delivered.length };
 }
 
 // ---------- rutas HTTP ----------
