@@ -1,84 +1,120 @@
 {
- "paso1_audio": {
-  "announcement": {
-   "id": "baa46e62-4f8b-4334-950f-53af5d7a4f14",
-   "estId": "aero-jorge-chavez",
-   "ts": "2026-12-14T01:36:34.304Z",
-   "raw": "Atención, pasajeros del vuelo L 2045 con destino a Cuzco. Su puerta de embarque ha cambiado de la puerta 12 a la puerta 18.",
-   "audioKey": "anuncios/1797212162113.wav",
-   "latencyMs": 883,
-   "iaAttempts": 1,
-   "iaInferences": 1,
-   "translateCalls": 0,
-   "delivered": [],
-   "confidence": "bedrock",
-   "bedrockCalls": 1,
-   "bedrockInferences": 1,
-   "type": "vuelo",
-   "ref": "L 2045",
-   "fields": {
-    "gate_from": "12",
-    "gate_to": "18",
-    "destination": "Cuzco",
-    "status": "",
-    "person": "",
-    "counter": ""
-   },
-   "summary": "VUELO L 2045 CAMBIO DE PUERTA 12 A 18",
-   "action": "VERIFIQUE SU PUERTA DE EMBARQUE",
-   "afectados": 0,
-   "estado": "pendiente"
+  "paso1_audio": {
+    "announcement": {
+      "id": "baa46e62-4f8b-4334-950f-53af5d7a4f14",
+      "estId": "aero-jorge-chavez",
+      "ts": "2026-12-14T01:36:34.304Z",
+      "raw": "Atención, pasajeros del vuelo L 2045 con destino a Cuzco. Su puerta de embarque ha cambiado de la puerta 12 a la puerta 18.",
+      "audioKey": "anuncios/1797212162113.wav",
+      "latencyMs": 883,
+      "iaAttempts": 1,
+      "iaInferences": 1,
+      "translateCalls": 0,
+      "delivered": [],
+      "confidence": "bedrock",
+      "bedrockCalls": 1,
+      "bedrockInferences": 1,
+      "type": "vuelo",
+      "ref": "L 2045",
+      "fields": {
+        "gate_from": "12",
+        "gate_to": "18",
+        "destination": "Cuzco",
+        "status": "",
+        "person": "",
+        "counter": ""
+      },
+      "summary": "VUELO L 2045 CAMBIO DE PUERTA 12 A 18",
+      "action": "VERIFIQUE SU PUERTA DE EMBARQUE",
+      "afectados": 0,
+      "estado": "pendiente"
+    },
+    "pendiente": true,
+    "afectados": 0
   },
-  "pendiente": true,
-  "afectados": 0
- },
- "paso2_validacion": {
-  "announcement": {
-   "id": "baa46e62-4f8b-4334-950f-53af5d7a4f14",
-   "estId": "aero-jorge-chavez",
-   "ts": "2026-12-14T01:36:34.304Z",
-   "raw": "Atención, pasajeros del vuelo L 2045 con destino a Cuzco. Su puerta de embarque ha cambiado de la puerta 12 a la puerta 18.",
-   "audioKey": "anuncios/1797212162113.wav",
-   "latencyMs": 883,
-   "iaAttempts": 1,
-   "iaInferences": 1,
-   "translateCalls": 0,
-   "delivered": [
-    "d6c6771e-da32-49f2-ac6d-ca88d1d5fcd6"
-   ],
-   "confidence": "bedrock",
-   "bedrockCalls": 1,
-   "bedrockInferences": 1,
-   "type": "vuelo",
-   "ref": "LA2045",
-   "fields": {
-    "gate_from": "12",
-    "gate_to": "18",
-    "destination": "Cuzco",
-    "status": "",
-    "person": "",
-    "counter": ""
-   },
-   "summary": "VUELO LA2045 CAMBIA DE PUERTA 12 A 18",
-   "action": "VAYA A LA PUERTA 18",
-   "afectados": 0,
-   "estado": "enviado",
-   "fuenteConsulta": "dynamodb (REF#aero-jorge-chavez#LA2045, 82 leidos)",
-   "recipientsFound": 81,
-   "translations": {},
-   "snsMessageId": "5adc5cb5-e8d5-5432-8acf-3f2ca2b7db4f",
-   "historial": "s3://ecovisual-1797203273606/historial/baa46e62-4f8b-4334-950f-53af5d7a4f14.json",
-   "dynamo": "ok",
-   "cloudwatch": "ok"
+  "paso2_validacion": {
+    "announcement": {
+      "id": "baa46e62-4f8b-4334-950f-53af5d7a4f14",
+      "estId": "aero-jorge-chavez",
+      "ts": "2026-12-14T01:36:34.304Z",
+      "raw": "Atención, pasajeros del vuelo L 2045 con destino a Cuzco. Su puerta de embarque ha cambiado de la puerta 12 a la puerta 18.",
+      "audioKey": "anuncios/1797212162113.wav",
+      "latencyMs": 883,
+      "iaAttempts": 1,
+      "iaInferences": 1,
+      "translateCalls": 0,
+      "delivered": [
+        "d6c6771e-da32-49f2-ac6d-ca88d1d5fcd6"
+      ],
+      "confidence": "bedrock",
+      "bedrockCalls": 1,
+      "bedrockInferences": 1,
+      "type": "vuelo",
+      "ref": "LA2045",
+      "fields": {
+        "gate_from": "12",
+        "gate_to": "18",
+        "destination": "Cuzco",
+        "status": "",
+        "person": "",
+        "counter": ""
+      },
+      "summary": "VUELO LA2045 CAMBIA DE PUERTA 12 A 18",
+      "action": "VAYA A LA PUERTA 18",
+      "afectados": 0,
+      "estado": "enviado",
+      "fuenteConsulta": "dynamodb (REF#aero-jorge-chavez#LA2045, 82 leidos)",
+      "recipientsFound": 81,
+      "translations": {},
+      "snsMessageId": "5adc5cb5-e8d5-5432-8acf-3f2ca2b7db4f",
+      "historial": "s3://ecovisual-1797203273606/historial/baa46e62-4f8b-4334-950f-53af5d7a4f14.json",
+      "dynamo": "ok",
+      "cloudwatch": "ok"
+    },
+    "deliveredTo": 1
   },
-  "deliveredTo": 1
- },
- "polly": {
-  "voz": "Lupe",
-  "motor": "standard",
-  "region": "us-east-1",
-  "caracteres": 132,
-  "costo_usd": 0.000528,
-  "texto": "Atención, pasajeros del vuelo LA2045 con destino a Cusco. Su puerta de embarque ha cambiado de la puerta doce a la puerta dieciocho."
- }
+  "polly": {
+    "voz": "Lupe",
+    "motor": "standard",
+    "region": "us-east-1",
+    "caracteres": 132,
+    "costo_usd": 0.000528,
+    "texto": "Atención, pasajeros del vuelo LA2045 con destino a Cusco. Su puerta de embarque ha cambiado de la puerta doce a la puerta dieciocho."
+  },
+  "paso3_contrafactual": {
+    "que_es": "El mismo audio y el mismo texto, pero el operador confirma la referencia tal como la oyo Transcribe (\"L 2045\") en vez de corregirla a LA2045. Sirve para probar que la correccion del operador es lo que hace que el anuncio llegue a alguien.",
+    "announcement": {
+      "id": "5ab1e95e-09f8-48ab-93ff-577106abdc8a",
+      "estId": "aero-jorge-chavez",
+      "ts": "2026-12-14T01:47:12.699Z",
+      "raw": "Atención, pasajeros del vuelo L 2045 con destino a Cuzco. Su puerta de embarque ha cambiado de la puerta 12 a la puerta 18.",
+      "audioKey": null,
+      "ref": "L2045",
+      "type": "vuelo",
+      "summary": "VUELO L 2045 CAMBIA DE PUERTA 12 A 18",
+      "action": "VAYA A LA PUERTA 18",
+      "recipientsFound": 0,
+      "deliveredTo": 0,
+      "fuenteConsulta": "dynamodb (REF#aero-jorge-chavez#L2045, 0 leidos)",
+      "confidence": "bedrock",
+      "iaInferences": 1,
+      "estado": "enviado",
+      "historial": "s3://ecovisual-1797203273606/historial/5ab1e95e-09f8-48ab-93ff-577106abdc8a.json",
+      "snsMessageId": "6da0fede-93b7-5955-9fd2-9d47df563f06",
+      "latencyMs": 789
+    },
+    "comparacion": {
+      "sin_corregir": {
+        "ref": "L2045",
+        "destinatarios": 0,
+        "entregas": 0
+      },
+      "corregido": {
+        "ref": "LA2045",
+        "destinatarios": 81,
+        "entregas": 1
+      },
+      "nota": "Ambos se corrieron contra el mismo establecimiento (aero-jorge-chavez) y la misma cuenta de AWS. Los destinatarios salen de la consulta a DynamoDB por REF#establecimiento#referencia."
+    }
+  }
 }
