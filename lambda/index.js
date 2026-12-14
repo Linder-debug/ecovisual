@@ -151,8 +151,24 @@ async function interpretar(body) {
   }, parsed);
 
   // Todos los de ese lugar; la relevancia decide a quién llegaría.
-  const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
-  const afectados = usuarios.filter((u) => isRelevant(u, ann));
+  // Consulta directa por la clave del vuelo, paginada; si no hay índice se cae al
+  // establecimiento, sin filtrar listas gigantes.
+  let afectados = [];
+  let fuente = 'establecimiento';
+  try {
+    const filas = await dynamo.queryAll(config.TABLES.usuarios, 'REF#' + estId + '#' + ann.ref, 'USER#', 1000);
+    if (filas.length) {
+      afectados = filas
+        .map((f) => ({ id: f.id, name: f.nombre, kind: f.kind, ref: f.ref, lang: f.lang, estId: f.estId || estId }))
+        .filter((u) => isRelevant(u, ann));
+      fuente = 'dynamodb REF#' + estId + '#' + ann.ref + ' (' + filas.length + ' leidos, paginado)';
+    }
+  } catch (e) { console.error('DynamoDB por vuelo:', e.message); }
+  if (!afectados.length) {
+    const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
+    afectados = usuarios.filter((u) => isRelevant(u, ann));
+  }
+  ann.fuenteConsulta = fuente;
   ann.afectados = afectados.length;
 
   // Queda guardado como pendiente: todavía no sale nada a nadie.
@@ -191,8 +207,24 @@ async function validar(body) {
     estado: 'enviado',
   };
 
-  const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
-  const afectados = usuarios.filter((u) => isRelevant(u, ann));
+  // Consulta directa por la clave del vuelo, paginada; si no hay índice se cae al
+  // establecimiento, sin filtrar listas gigantes.
+  let afectados = [];
+  let fuente = 'establecimiento';
+  try {
+    const filas = await dynamo.queryAll(config.TABLES.usuarios, 'REF#' + estId + '#' + ann.ref, 'USER#', 1000);
+    if (filas.length) {
+      afectados = filas
+        .map((f) => ({ id: f.id, name: f.nombre, kind: f.kind, ref: f.ref, lang: f.lang, estId: f.estId || estId }))
+        .filter((u) => isRelevant(u, ann));
+      fuente = 'dynamodb REF#' + estId + '#' + ann.ref + ' (' + filas.length + ' leidos, paginado)';
+    }
+  } catch (e) { console.error('DynamoDB por vuelo:', e.message); }
+  if (!afectados.length) {
+    const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
+    afectados = usuarios.filter((u) => isRelevant(u, ann));
+  }
+  ann.fuenteConsulta = fuente;
   const idiomas = [...new Set(afectados.map((u) => u.lang || 'es'))].filter((l) => l !== 'es');
   ann.translateCalls = await traducirPara(ann, idiomas);
 
@@ -295,12 +327,16 @@ async function http(event) {
       estId: b.estId || EST_DEFAULT,
       name: String(b.name).slice(0, 60),
       kind: String(b.kind),
-      ref: String(b.ref).slice(0, 40).toUpperCase(),
+      ref: String(b.ref).slice(0, 40).toUpperCase().replace(/\s+/g, ''),
       lang: String(b.lang || 'es').slice(0, 5),
       createdAt: new Date().toISOString(),
     };
     await dynamo.put(config.TABLES.usuarios, 'EST#' + user.estId, 'USER#' + userKey(user), {
       id: user.id, nombre: user.name, kind: user.kind, ref: user.ref, lang: user.lang, actualizado: user.createdAt,
+    });
+    await dynamo.put(config.TABLES.usuarios, 'REF#' + user.estId + '#' + user.ref, 'USER#' + userKey(user), {
+      id: user.id, nombre: user.name, kind: user.kind, ref: user.ref, lang: user.lang,
+      estId: user.estId, actualizado: user.createdAt,
     });
     return respuesta(200, { user });
   }

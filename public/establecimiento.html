@@ -93,6 +93,7 @@
   <p class="foot" id="pie">EcoVisual · hackatón AWS desde cero · Código Facilito · reto Impacto social</p>
 </main>
 <script src="/vendor/qrcode.min.js"></script>
+<script src="/recorder.js"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const API_RAW = '__API_URL__';           // vacio = mismo servidor (modo local)
@@ -105,6 +106,12 @@ const _fetch = window.fetch.bind(window);
 window.fetch = (u, o) => _fetch((API && typeof u === 'string' && u.indexOf('/api/') === 0) ? API + u.slice(4) : u, o);
 
 let est = null, ws = null, qr = null, pendiente = null;
+
+function esc(v){
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 
 const PASOS = [
   ['1', 'Micrófono'], ['2', 'Transcribe'], ['3', 'Bedrock'], ['4', 'Validación'],
@@ -143,7 +150,7 @@ async function elegir(id){
   const link = location.origin + '/usuario.html?est=' + encodeURIComponent(id);
   $('#qr').innerHTML = '';
   qr = new QRCode($('#qr'), { text: link, width: 180, height: 180, correctLevel: QRCode.CorrectLevel.M });
-  $('#qrLink').innerHTML = 'Enlace del QR: <b>' + link + '</b>';
+  $('#qrLink').innerHTML = 'Enlace del QR: <b>' + esc(link) + '</b>';
   conectar();
   cargarHistorial();
   cargarConfirmaciones();
@@ -216,7 +223,7 @@ async function cargarHistorial(){
   const caja = $('#history');
   if (!d.announcements.length) { caja.innerHTML = '<div class="item">Ninguno todavía.</div>'; return; }
   caja.innerHTML = d.announcements.slice(0, 8).map((a) =>
-    '<div class="item"><b>' + a.summary + '</b><br>' +
+    '<div class="item"><b>' + esc(a.summary) + '</b><br>' +
     '1 interpretación de IA · ' + (a.deliveries || 0) + ' entrega(s) · ' + (a.latencyMs || 0) + ' ms</div>').join('');
 }
 
@@ -238,11 +245,11 @@ function pintarConfirmacion(c, prepend){
   const estado = c.estado === 'cerrada'
     ? '<span class="ok">cerrada</span>'
     : (c.estado === 'atendiendo' ? '<span style="color:#ffd166">atendiendo</span>' : '<span style="color:#ff8f8f">abierta</span>');
-  div.innerHTML = '<b>' + c.userName + '</b> · ' +
+  div.innerHTML = '<b>' + esc(c.userName) + '</b> · ' +
     (c.action === 'ayuda' ? 'solicita ayuda' : 'entendió el aviso') + ' · ' + estado +
     ' · ' + new Date(c.ts).toLocaleTimeString('es-PE') +
-    (c.annSummary ? '<br><span class="muted">' + c.annSummary + '</span>' : '') +
-    (c.respuesta ? '<br><b>Respuesta:</b> ' + c.respuesta : '') +
+    (c.annSummary ? '<br><span class="muted">' + esc(c.annSummary) + '</span>' : '') +
+    (c.respuesta ? '<br><b>Respuesta:</b> ' + esc(c.respuesta) : '') +
     (c.cerradaTs ? '<br><span class="muted">Cerrada ' + new Date(c.cerradaTs).toLocaleTimeString('es-PE') + ' por ' + (c.atendidaPor || 'el operador') + '</span>' : '') +
     (c.action === 'ayuda' && c.estado !== 'cerrada'
       ? '<div class="row"><button class="ghost" data-r="aceptar" data-id="' + c.id + '">Aceptar</button>' +
@@ -298,12 +305,36 @@ $('#emit').addEventListener('click', interpretar);
 $('#validar').addEventListener('click', validar);
 $('#descartar').addEventListener('click', () => { pendiente = null; $('#pend').style.display = 'none'; pintarPipeline(0); });
 $('#example').addEventListener('click', () => { $('#text').value = 'Se solicita a Julio Ramos acercarse al módulo de informes.'; });
-$('#mic').addEventListener('click', () => {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { $('#iaMetric').textContent = 'Este navegador no tiene micrófono disponible; escribe el anuncio.'; return; }
-  const rec = new SR(); rec.lang = 'es-PE';
-  rec.onresult = (e) => { $('#text').value = e.results[0][0].transcript; interpretar(); };
-  rec.start();
+// Micrófono: con AWS el audio va a S3 y lo transcribe Amazon Transcribe.
+let grabacion = null;
+$('#mic').addEventListener('click', async () => {
+  if (grabacion) {
+    const audio = await grabacion.stop();
+    grabacion = null;
+    $('#mic').textContent = 'Usar micrófono';
+    $('#mic').classList.remove('rec');
+    $('#iaMetric').textContent = 'Subiendo audio a S3 y transcribiendo con Amazon Transcribe…';
+    const d = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ audioBase64: audio.base64, audioMime: audio.mime, estId: est.id }) }).then((r) => r.json());
+    if (d.error) { $('#iaMetric').textContent = 'Transcribe: ' + d.error; return; }
+    pendiente = d.announcement;
+    pintarPipeline(3);
+    $('#text').value = d.announcement.raw || '';
+    $('#pSummary').value = d.announcement.summary || '';
+    $('#pAction').value = d.announcement.action || '';
+    $('#pRef').value = d.announcement.ref || '';
+    $('#pend').style.display = 'block';
+    $('#iaMetric').innerHTML = '<b>Audio en S3 · transcrito por Transcribe</b> · ' + (d.announcement.iaCalls || 0) +
+      ' llamada(s) a Bedrock · ' + d.announcement.latencyMs + ' ms · afectaría a ' + d.afectados + ' persona(s).';
+    return;
+  }
+  try {
+    grabacion = await recordAudio(() => {});
+    $('#mic').textContent = 'Detener y transcribir';
+    $('#mic').classList.add('rec');
+  } catch (e) {
+    $('#iaMetric').textContent = 'No se pudo abrir el micrófono: ' + e.message;
+  }
 });
 $('#addEst').addEventListener('click', async () => {
   const name = $('#newEst').value.trim();

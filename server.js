@@ -405,7 +405,7 @@ const server = http.createServer(async (req, res) => {
       estId,
       name: String(b.name).slice(0, 60),
       kind: String(b.kind),
-      ref: String(b.ref).slice(0, 40).toUpperCase(),
+      ref: String(b.ref).slice(0, 40).toUpperCase().replace(/\s+/g, ''),
       lang: String(b.lang || 'es').slice(0, 5),
       createdAt: new Date().toISOString(),
     };

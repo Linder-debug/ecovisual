@@ -60,6 +60,7 @@
   </div>
   <p class="foot" id="pie">EcoVisual · hackatón AWS desde cero · Código Facilito · reto Impacto social</p>
 </main>
+<script src="/recorder.js"></script>
 <script>
 const $ = (s)=>document.querySelector(s);
 const API_RAW = '__API_URL__';           // vacío = mismo servidor (modo local)
@@ -71,6 +72,11 @@ const WSURL = WS_RAW.indexOf('__') === 0 ? '' : WS_RAW;
 const _fetch = window.fetch.bind(window);
 window.fetch = (u, o) => _fetch((API && typeof u === 'string' && u.indexOf('/api/') === 0) ? API + u.slice(4) : u, o);
 
+function esc(v){
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 const KEY = (u) => (u.kind + ':' + String(u.ref||'').toUpperCase().replace(/\s+/g,'') + ':' + (u.name||'')).toLowerCase();
 let rosa = null, julio = null, emitted = 0, pendiente = null;
 const cuenta = { rosa: 0, julio: 0 };   // mensajes que cada conexión recibió de verdad
@@ -119,7 +125,7 @@ function pintar(a){
   $('#uidle').style.display = 'none';
   const div = document.createElement('div');
   div.className = 'alert';
-  div.innerHTML = '<div class="big">' + a.summary + '</div>' + (a.action ? '<div class="act">' + a.action + '</div>' : '') +
+  div.innerHTML = '<div class="big">' + esc(a.summary) + '</div>' + (a.action ? '<div class="act">' + esc(a.action) + '</div>' : '') +
     '<div class="row"><button class="primary" data-c="entendido">Entendido</button>' +
     '<button class="ghost" data-c="ayuda">Necesito ayuda</button></div>' +
     '<div class="muted" id="nota-' + a.id + '"></div>';
@@ -188,32 +194,30 @@ async function validar(){
   pintarPie();
 }
 
-// Micrófono real: se graba y el audio va a Transcribe (no al reconocimiento del navegador).
-let grabador = null, trozos = [];
+// Micrófono real: recorder.js graba y el audio va a Transcribe (no al navegador).
+let grabacion = null;
 async function microfono(){
-  if (grabador && grabador.state === 'recording') { grabador.stop(); return; }
+  if (grabacion) {
+    const audio = await grabacion.stop();
+    grabacion = null;
+    $('#mic').textContent = 'Usar micrófono';
+    $('#mic').classList.remove('rec');
+    $('#ia').textContent = 'Subiendo audio a S3 y transcribiendo con Amazon Transcribe…';
+    const d = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ audioBase64: audio.base64, audioMime: audio.mime }) }).then(r => r.json());
+    if (d.error) { $('#ia').textContent = 'Transcribe: ' + d.error; return; }
+    pendiente = d.announcement;
+    $('#text').value = d.announcement.raw || '';
+    $('#vSummary').textContent = 'Transcribe oyó: "' + (d.announcement.raw || '') + '" · se entendió: "' + d.announcement.summary + '"';
+    $('#validarBox').style.display = 'block';
+    $('#ia').textContent = 'Audio en S3 · Transcribe lo pasó a texto · ' + (d.announcement.iaCalls || 0) +
+      ' llamada(s) a Bedrock · ' + (d.announcement.confidence === 'bedrock' ? 'respondió Bedrock' : 'reglas locales') +
+      ' · ' + d.announcement.latencyMs + ' ms';
+    return;
+  }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    grabador = new MediaRecorder(stream);
-    trozos = [];
-    grabador.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
-    grabador.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(trozos, { type: grabador.mimeType || 'audio/webm' });
-      $('#ia').textContent = 'Subiendo audio a S3 y transcribiendo con Amazon Transcribe…';
-      const base64 = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
-      const d = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ audioBase64: base64, audioMime: blob.type }) }).then(r => r.json());
-      if (d.error) { $('#ia').textContent = 'Transcribe: ' + d.error; return; }
-      pendiente = d.announcement;
-      $('#text').value = d.announcement.raw || '';
-      $('#vSummary').textContent = 'Transcribe oyó: "' + (d.announcement.raw || '') + '" · se entendió: "' + d.announcement.summary + '"';
-      $('#validarBox').style.display = 'block';
-      $('#ia').textContent = 'Audio en S3 · Transcribe lo pasó a texto · 1 interpretación de IA · ' +
-        (d.announcement.confidence === 'bedrock' ? 'Bedrock' : 'reglas locales') + ' · ' + d.announcement.latencyMs + ' ms';
-    };
-    grabador.start();
-    $('#mic').textContent = '⏹ Detener y transcribir';
+    grabacion = await recordAudio(() => {});
+    $('#mic').textContent = 'Detener y transcribir';
     $('#mic').classList.add('rec');
   } catch (e) {
     $('#ia').textContent = 'No se pudo abrir el micrófono: ' + e.message;
