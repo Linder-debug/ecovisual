@@ -692,7 +692,9 @@ const server = http.createServer(async (req, res) => {
     if (!user) return json(res, 200, { announcements: [] });
     const lista = state.announcements
       .filter((a) => a.estId === estId && a.ts > desde && isRelevant(user, a))
-      .map((a) => ({ id: a.id, ts: a.ts, summary: a.summary, action: a.action, ref: a.ref, type: a.type }));
+      // Mismo contenido que el aviso que viaja por WebSocket: la tarjeta se ve igual
+      // llegue por el socket o por el sondeo de respaldo.
+      .map((a) => ({ id: a.id, ts: a.ts, summary: a.summary, action: a.action, ref: a.ref, type: a.type, fields: a.fields || {} }));
     return json(res, 200, { announcements: lista });
   }
 
