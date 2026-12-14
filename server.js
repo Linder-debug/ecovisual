@@ -376,6 +376,7 @@ const server = http.createServer(async (req, res) => {
       dynamo: config.TABLES.usuarios || null,
       lastEngine: state.lastEngine || null,
       metrics: config.METRIC_NS || null,
+      arquitectura: 'node en ec2 (respaldo)',
     });
   }
 
