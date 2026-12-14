@@ -207,7 +207,7 @@ async function validar(){
     const d = await r.json();
     if (d.error) { alert(d.error); return; }
     pintarPipeline(8);
-    $('#iaMetric').innerHTML = '<b>Bedrock: ' + (d.announcement.iaAttempts || 0) + ' intento(s), ' + (d.announcement.iaInferences || 0) + ' inferencia(s) · ' + d.deliveredTo + ' envío(s) aceptado(s) por WebSocket</b>' +
+    $('#iaMetric').innerHTML = '<b>Bedrock: ' + (d.announcement.iaAttempts || 0) + ' intento(s), ' + (d.announcement.iaInferences || 0) + ' inferencia(s) · ' + d.deliveredTo + ' envío(s) por WebSocket</b>' +
       (pendiente.latencyMs ? ' · ' + pendiente.latencyMs + ' ms de interpretación' : '') +
       (pendiente.translateCalls ? ' · ' + pendiente.translateCalls + ' traducción(es)' : '') +
       ' · validado por el operador' + (d.announcement && d.announcement.fuenteConsulta ? ' · consulta: ' + d.announcement.fuenteConsulta : '');
@@ -224,7 +224,7 @@ async function cargarHistorial(){
   if (!d.announcements.length) { caja.innerHTML = '<div class="item">Ninguno todavía.</div>'; return; }
   caja.innerHTML = d.announcements.slice(0, 8).map((a) =>
     '<div class="item"><b>' + esc(a.summary) + '</b><br>' +
-    '1 interpretación de IA · ' + (a.deliveries || 0) + ' entrega(s) · ' + (a.latencyMs || 0) + ' ms</div>').join('');
+    '1 interpretación de IA · ' + (a.latencyMs || 0) + ' ms</div>').join('');
 }
 
 async function cargarConfirmaciones(){
@@ -287,12 +287,12 @@ async function cargarMetricas(){
   const caja = $('#metrics');
   const d = await fetch('/api/metrics?estId=' + encodeURIComponent(est.id)).then((r) => r.json());
   const l = d.local;
-  let html = '<div class="item"><b>' + l.anuncios + '</b> anuncios · <b>' + l.entregas + '</b> entregas · <b>' +
+  let html = '<div class="item"><b>' + l.anuncios + '</b> anuncios · <b>' + l.enviosWebSocket + '</b> envíos por WebSocket · <b>' + l.recepcionesConfirmadas + '</b> recepciones confirmadas por el navegador · <b>' +
     l.interpretaciones + '</b> interpretaciones de IA · <b>' + l.confirmaciones + '</b> respuestas</div>' +
     '<div class="item">Latencia media de interpretación: <b>' + l.latenciaMs + ' ms</b></div>';
   if (d.cloudwatch) {
     html += '<div class="item">CloudWatch (3 h): ' + d.cloudwatch.anuncios + ' anuncios · ' +
-      d.cloudwatch.entregas + ' entregas · ' + d.cloudwatch.interpretaciones + ' interpretaciones <span class="badge ok">leyendo de CloudWatch</span></div>';
+      d.cloudwatch.enviosWebSocket + ' envíos por WebSocket · ' + d.cloudwatch.recepcionesConfirmadas + ' recepciones confirmadas · ' + d.cloudwatch.interpretaciones + ' interpretaciones <span class="badge ok">leyendo de CloudWatch</span></div>';
   } else if (d.cloudwatchError) {
     html += '<div class="item">CloudWatch: ' + d.cloudwatchError + '</div>';
   } else {

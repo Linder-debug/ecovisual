@@ -117,7 +117,7 @@ async function metricas(ann) {
   try {
     await cloudwatch.putMetrics([
       { nombre: 'AnunciosProcesados', valor: 1, unidad: 'Count', dimensiones: dims },
-      { nombre: 'Entregas', valor: ann.delivered.length, unidad: 'Count', dimensiones: dims },
+      { nombre: 'EnviosWebSocket', valor: ann.delivered.length, unidad: 'Count', dimensiones: dims },
       { nombre: 'InterpretacionesIA', valor: 1, unidad: 'Count', dimensiones: dims },
       { nombre: 'LatenciaInterpretacion', valor: ann.latencyMs || 0, unidad: 'Milliseconds', dimensiones: dims },
     ]);
@@ -360,8 +360,8 @@ function resumenLocal(estId) {
     intentosIA: anns.reduce((n, a) => n + (a.iaAttempts || 0), 0),
     interpretaciones: anns.reduce((n, a) => n + (a.iaInferences || 0), 0),
     destinatarios: anns.reduce((n, a) => n + (a.recipientsFound || 0), 0),
-    envios: entregas,
-    recepciones: (state.recibos || []).length,
+    enviosWebSocket: entregas,
+    recepcionesConfirmadas: (state.recibos || []).length,
     traducciones: anns.reduce((n, a) => n + (a.translateCalls || 0), 0),
     latenciaMs: lat,
     confirmaciones: state.confirmations.filter((c) => c.estId === estId).length,
@@ -504,6 +504,9 @@ const server = http.createServer(async (req, res) => {
   // Recepcion confirmada por el navegador (quinto contador).
   if (p === '/api/receipt' && req.method === 'POST') {
     const b = await readBody(req);
+    // Recepcion confirmada por el navegador: esta es la metrica que cuenta de verdad.
+    cloudwatch.putMetrics([{ nombre: 'RecepcionesConfirmadas', valor: 1, unidad: 'Count', dimensiones: { Establecimiento: b.estId || EST_DEFAULT } }])
+      .catch((e) => console.error('CloudWatch recibo:', e.message));
     state.recibos = state.recibos || [];
     state.recibos.unshift({ annId: b.annId || '', userId: b.userId || '', name: b.name || '', ts: new Date().toISOString() });
     state.recibos = state.recibos.slice(0, 500);
@@ -529,7 +532,8 @@ const server = http.createServer(async (req, res) => {
         const dims = { Establecimiento: estId };
         salida.cloudwatch = {
           anuncios: await cloudwatch.sum('AnunciosProcesados', 3, dims),
-          entregas: await cloudwatch.sum('Entregas', 3, dims),
+          enviosWebSocket: await cloudwatch.sum('EnviosWebSocket', 3, dims),
+          recepcionesConfirmadas: await cloudwatch.sum('RecepcionesConfirmadas', 3, dims),
           interpretaciones: await cloudwatch.sum('InterpretacionesIA', 3, dims),
         };
       } catch (e) {
