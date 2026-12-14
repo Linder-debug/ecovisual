@@ -29,11 +29,11 @@ async function transcribeCall(operation, payload) {
   return JSON.parse(text);
 }
 
-async function startJob(jobName, mediaUri) {
+async function startJob(jobName, mediaUri, formato) {
   await transcribeCall('StartTranscriptionJob', {
     TranscriptionJobName: jobName,
     LanguageCode: TRANSCRIBE_LANGUAGE,
-    MediaFormat: 'wav',
+    MediaFormat: formato || 'wav',
     Media: { MediaFileUri: mediaUri },
   });
   return jobName;
@@ -62,9 +62,9 @@ async function waitForJob(jobName, opts) {
   throw new Error('Transcribe: tiempo de espera agotado');
 }
 
-async function transcribeS3Object(mediaUri, jobName) {
+async function transcribeS3Object(mediaUri, jobName, formato) {
   const name = jobName || ('ecovisual-' + Date.now());
-  await startJob(name, mediaUri);
+  await startJob(name, mediaUri, formato);
   const raw = await waitForJob(name);
   try {
     const parsed = JSON.parse(raw);

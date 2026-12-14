@@ -1,0 +1,468 @@
+'use strict';
+// EcoVisual · núcleo serverless.
+// Todo entra por API Gateway (HTTP y WebSocket) y se resuelve aquí, en una Lambda:
+// audio -> Transcribe, interpretación -> Bedrock, datos -> DynamoDB, aviso -> SNS
+// y WebSocket, métricas -> CloudWatch, idioma -> Translate.
+const crypto = require('crypto');
+const parseAnnouncement = require('./lib/parse');
+const { classify, awsEnabled } = require('./aws/provider');
+const config = require('./aws/config');
+const s3 = require('./aws/s3');
+const sns = require('./aws/sns');
+const dynamo = require('./aws/dynamo');
+const cloudwatch = require('./aws/cloudwatch');
+const { translate } = require('./aws/translate');
+const { transcribeS3Object } = require('./aws/transcribe');
+const { postToConnection } = require('./aws/ws');
+
+const EST_DEFAULT = 'aero-jorge-chavez';
+const EST_SEED = [
+  { id: EST_DEFAULT, nombre: 'Aeropuerto Jorge Chávez', tipo: 'aeropuerto' },
+  { id: 'clinica-san-pablo', nombre: 'Clínica San Pablo', tipo: 'clinica' },
+  { id: 'banco-tramites', nombre: 'Banco · módulo de trámites', tipo: 'oficina' },
+];
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'content-type',
+  'access-control-allow-methods': 'GET,POST,OPTIONS',
+};
+
+function respuesta(code, obj) {
+  return {
+    statusCode: code,
+    headers: Object.assign({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, CORS),
+    body: JSON.stringify(obj),
+  };
+}
+
+function cuerpo(event) {
+  try { return JSON.parse(event.body || '{}'); } catch (e) { return {}; }
+}
+
+function slug(texto) {
+  return String(texto || '')
+    .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+}
+
+function userKey(u) {
+  return (u.kind + ':' + String(u.ref || '').toUpperCase().replace(/\s+/g, '') + ':' + (u.name || '')).toLowerCase();
+}
+
+function isRelevant(user, ann) {
+  const ref = String(user.ref || '').toUpperCase().replace(/\s+/g, '');
+  const kindMatch =
+    (user.kind === 'vuelo' && ann.type === 'vuelo') ||
+    (user.kind === 'cita' && ann.type === 'cita') ||
+    (user.kind === 'tramite' && (ann.type === 'tramite' || ann.type === 'cita')) ||
+    (user.kind === 'persona' && ann.type === 'persona');
+  if (!kindMatch) return false;
+  return !!ann.ref && String(ann.ref).toUpperCase().replace(/\s+/g, '') === ref;
+}
+
+// ---------- establecimientos ----------
+async function establecimientos() {
+  const T = config.TABLES.establecimientos;
+  if (!T) return EST_SEED.slice();
+  const filas = await dynamo.query(T, 'EST', '', 50);
+  if (!filas.length) {
+    for (const e of EST_SEED) await dynamo.put(T, 'EST', e.id, { nombre: e.nombre, tipo: e.tipo });
+    return EST_SEED.slice();
+  }
+  return filas.map((f) => ({ id: f.sk, name: f.nombre, tipo: f.tipo })).reverse();
+}
+
+// ---------- entrega: WebSocket a los conectados + SNS de respaldo ----------
+async function entregar(ann, afectados) {
+  const entregados = [];
+  const T = config.TABLES.conexiones;
+  for (const u of afectados) {
+    const lang = u.lang || 'es';
+    const t = (ann.translations && ann.translations[lang]) || null;
+    const payload = {
+      kind: 'alert',
+      announcement: {
+        id: ann.id, estId: ann.estId, ts: ann.ts,
+        summary: (t && t.summary) || ann.summary,
+        action: (t && t.action) || ann.action,
+        ref: ann.ref, type: ann.type, lang,
+        iaCalls: 1, deliveries: afectados.length,
+      },
+    };
+    if (!T || !config.WS_ENDPOINT) continue;
+    try {
+      const conexiones = await dynamo.query(T, userKey(u), 'CONN#', 10);
+      for (const c of conexiones) {
+        try {
+          await postToConnection(c.sk.replace('CONN#', ''), payload);
+          entregados.push(u.id);
+        } catch (e) {
+          console.error('WS entrega:', e.message);
+        }
+      }
+    } catch (e) {
+      console.error('WS query:', e.message);
+    }
+  }
+  return [...new Set(entregados)];
+}
+
+async function traducirPara(ann, idiomas) {
+  ann.translations = {};
+  let llamadas = 0;
+  for (const lang of idiomas) {
+    if (!lang || lang === 'es' || ann.translations[lang]) continue;
+    try {
+      const summary = await translate(ann.summary, lang);
+      const action = ann.action ? await translate(ann.action, lang) : '';
+      ann.translations[lang] = { summary, action };
+      llamadas++;
+    } catch (e) {
+      ann.translations[lang] = { error: e.message.slice(0, 120) };
+      console.error('Translate:', e.message);
+    }
+  }
+  return llamadas;
+}
+
+// ---------- paso 1-3: el anuncio se interpreta y queda pendiente ----------
+// El operador valida antes de que salga (paso 4 del flujo).
+async function interpretar(body) {
+  const estId = body.estId || EST_DEFAULT;
+  let text = String(body.text || '').slice(0, 2000);
+  let audioKey = null;
+
+  if (!text && body.audioBase64 && awsEnabled()) {
+    const buf = Buffer.from(body.audioBase64, 'base64');
+    audioKey = 'anuncios/' + Date.now() + '.wav';
+    const uri = await s3.putObject(audioKey, buf, 'audio/wav');
+    text = await transcribeS3Object(uri, 'ecovisual-' + Date.now());
+  }
+  if (!text.trim()) throw new Error('anuncio vacío');
+
+  const t0 = Date.now();
+  const parsed = await classify(text);
+  const latencyMs = Date.now() - t0;
+
+  const ann = Object.assign({
+    id: crypto.randomUUID(), estId, ts: new Date().toISOString(),
+    raw: text, audioKey, latencyMs, iaCalls: 1, translateCalls: 0, estado: 'pendiente',
+  }, parsed);
+
+  // Todos los de ese lugar; la relevancia decide a quién llegaría.
+  const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
+  const afectados = usuarios.filter((u) => isRelevant(u, ann));
+  ann.afectados = afectados.length;
+
+  // Queda guardado como pendiente: todavía no sale nada a nadie.
+  try {
+    await dynamo.put(config.TABLES.anuncios, 'EST#' + estId, 'ANN#' + ann.ts + '#' + ann.id, {
+      summary: ann.summary, action: ann.action || '', ref: ann.ref || '', tipo: ann.type,
+      raw: text, ts: ann.ts, estado: 'pendiente', entregas: 0, interpretaciones: 1,
+      latenciaMs: latencyMs, confidence: ann.confidence || '',
+    });
+  } catch (e) { console.error('DynamoDB pendiente:', e.message); }
+
+  console.log(JSON.stringify({ evt: 'interpretado', estId, id: ann.id, confidence: ann.confidence, latenciaMs: latencyMs, afectados: afectados.length }));
+  return { announcement: ann, pendiente: true, afectados: afectados.length };
+}
+
+// ---------- paso 4-8: el operador valida y recién ahí se distribuye ----------
+async function validar(body) {
+  const estId = body.estId || EST_DEFAULT;
+  const id = body.annId;
+  if (!id) throw new Error('falta el anuncio a validar');
+
+  const filas = await dynamo.query(config.TABLES.anuncios, 'EST#' + estId, 'ANN#', 60);
+  const fila = filas.find((f) => (f.sk || '').endsWith('#' + id));
+  if (!fila) throw new Error('ese anuncio ya no está pendiente');
+  if (fila.estado === 'enviado') return { yaEnviado: true, deliveredTo: fila.entregas || 0 };
+
+  // El operador puede corregir lo que entendió la IA antes de enviarlo.
+  const ann = {
+    id, estId, ts: fila.ts, raw: fila.raw,
+    summary: String(body.summary || fila.summary || '').slice(0, 200),
+    action: String(body.action || fila.action || '').slice(0, 200),
+    ref: String(body.ref || fila.ref || '').toUpperCase().slice(0, 40),
+    type: fila.tipo || 'otro',
+    latencyMs: fila.latenciaMs || 0,
+    iaCalls: 1,
+    estado: 'enviado',
+  };
+
+  const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
+  const afectados = usuarios.filter((u) => isRelevant(u, ann));
+  const idiomas = [...new Set(afectados.map((u) => u.lang || 'es'))].filter((l) => l !== 'es');
+  ann.translateCalls = await traducirPara(ann, idiomas);
+
+  ann.delivered = await entregar(ann, afectados);
+
+  if (config.SNS_TOPIC_ARN && afectados.length) {
+    try {
+      const r = await sns.publish(ann.summary, JSON.stringify({ summary: ann.summary, action: ann.action, ref: ann.ref, estId }));
+      ann.snsMessageId = r.messageId;
+    } catch (e) { ann.snsError = e.message.slice(0, 160); }
+  }
+
+  try {
+    ann.historial = await s3.putObject('historial/' + ann.id + '.json', JSON.stringify(ann), 'application/json');
+  } catch (e) { ann.historialError = e.message.slice(0, 160); }
+
+  try {
+    await dynamo.put(config.TABLES.anuncios, 'EST#' + estId, 'ANN#' + ann.ts + '#' + ann.id, {
+      summary: ann.summary, action: ann.action || '', ref: ann.ref || '', tipo: ann.type,
+      entregas: afectados.length, interpretaciones: 1, latenciaMs: ann.latencyMs, ts: ann.ts,
+      raw: ann.raw || '', estado: 'enviado', confidence: 'validado',
+    });
+  } catch (e) { console.error('DynamoDB anuncio:', e.message); }
+
+  try {
+    const dims = { Establecimiento: estId };
+    await cloudwatch.putMetrics([
+      { nombre: 'AnunciosProcesados', valor: 1, unidad: 'Count', dimensiones: dims },
+      { nombre: 'Entregas', valor: afectados.length, unidad: 'Count', dimensiones: dims },
+      { nombre: 'InterpretacionesIA', valor: 1, unidad: 'Count', dimensiones: dims },
+      { nombre: 'LatenciaInterpretacion', valor: ann.latencyMs || 0, unidad: 'Milliseconds', dimensiones: dims },
+      { nombre: 'Validaciones', valor: 1, unidad: 'Count', dimensiones: dims },
+    ]);
+    ann.cloudwatch = 'ok';
+  } catch (e) { ann.cloudwatch = e.message.slice(0, 160); }
+
+  // El panel del operador recibe el anuncio con su métrica de innovación.
+  const T = config.TABLES.conexiones;
+  if (T && config.WS_ENDPOINT) {
+    const ops = await dynamo.query(T, 'OP#' + estId, 'CONN#', 10).catch(() => []);
+    for (const c of ops) {
+      await postToConnection(c.sk.replace('CONN#', ''), {
+        kind: 'announcement',
+        announcement: { id: ann.id, ts: ann.ts, summary: ann.summary, action: ann.action, ref: ann.ref,
+          deliveries: afectados.length, iaCalls: 1, latencyMs: ann.latencyMs, translateCalls: ann.translateCalls },
+      }).catch(() => {});
+    }
+  }
+
+  console.log(JSON.stringify({
+    evt: 'validado', estId, id: ann.id, afectados: afectados.length,
+    entregados: ann.delivered.length, traducciones: ann.translateCalls,
+  }));
+
+  return { announcement: ann, deliveredTo: afectados.length };
+}
+
+// ---------- rutas HTTP ----------
+async function http(event) {
+  const ruta = (event.requestContext && event.requestContext.http && event.requestContext.http.path) || event.rawPath || '/';
+  const metodo = (event.requestContext && event.requestContext.http && event.requestContext.http.method) || event.httpMethod || 'GET';
+  const q = event.queryStringParameters || {};
+  if (metodo === 'OPTIONS') return respuesta(204, {});
+
+  if (ruta === '/status') {
+    return respuesta(200, {
+      engine: awsEnabled() ? 'aws' : 'local',
+      region: config.REGION,
+      bucket: config.BUCKET || null,
+      model: config.BEDROCK_MODEL_ID || null,
+      sns: !!config.SNS_TOPIC_ARN,
+      dynamo: config.TABLES.usuarios || null,
+      metrics: config.METRIC_NS,
+      websocket: !!config.WS_ENDPOINT,
+      arquitectura: 'api-gateway + lambda',
+    });
+  }
+
+  if (ruta === '/est' && metodo === 'GET') return respuesta(200, { establishments: await establecimientos() });
+
+  if (ruta === '/est' && metodo === 'POST') {
+    const b = cuerpo(event);
+    const name = String(b.name || '').trim().slice(0, 60);
+    if (!name) return respuesta(400, { error: 'falta el nombre' });
+    let id = slug(name) || 'lugar';
+    const T = config.TABLES.establecimientos;
+    if (T) {
+      const existe = await dynamo.get(T, 'EST', id);
+      if (existe) id = id + '-' + String(Date.now()).slice(-4);
+      await dynamo.put(T, 'EST', id, { nombre: name, tipo: String(b.tipo || 'otro').slice(0, 20) });
+    }
+    return respuesta(200, { establishment: { id, name } });
+  }
+
+  if (ruta === '/register' && metodo === 'POST') {
+    const b = cuerpo(event);
+    if (!b.name || !b.kind || !b.ref) return respuesta(400, { error: 'faltan datos' });
+    const user = {
+      id: crypto.randomUUID(),
+      estId: b.estId || EST_DEFAULT,
+      name: String(b.name).slice(0, 60),
+      kind: String(b.kind),
+      ref: String(b.ref).slice(0, 40).toUpperCase(),
+      lang: String(b.lang || 'es').slice(0, 5),
+      createdAt: new Date().toISOString(),
+    };
+    await dynamo.put(config.TABLES.usuarios, 'EST#' + user.estId, 'USER#' + userKey(user), {
+      id: user.id, nombre: user.name, kind: user.kind, ref: user.ref, lang: user.lang, actualizado: user.createdAt,
+    });
+    return respuesta(200, { user });
+  }
+
+  if (ruta === '/announce' && metodo === 'POST') {
+    try {
+      const r = await interpretar(cuerpo(event));
+      return respuesta(200, r);
+    } catch (e) {
+      console.error('announce:', e.message);
+      return respuesta(400, { error: e.message });
+    }
+  }
+
+  if (ruta === '/validate' && metodo === 'POST') {
+    try {
+      const r = await validar(cuerpo(event));
+      return respuesta(200, r);
+    } catch (e) {
+      console.error('validate:', e.message);
+      return respuesta(400, { error: e.message });
+    }
+  }
+
+  if (ruta === '/pending' && metodo === 'GET') {
+    const estId = q.estId || EST_DEFAULT;
+    const filas = await dynamo.query(config.TABLES.anuncios, 'EST#' + estId, 'ANN#', 30);
+    return respuesta(200, {
+      pendientes: filas.filter((f) => f.estado === 'pendiente').map((f) => ({
+        id: (f.sk || '').split('#').pop(), ts: f.ts, summary: f.summary, action: f.action,
+        ref: f.ref, type: f.tipo, raw: f.raw, latencyMs: f.latenciaMs, confidence: f.confidence,
+      })),
+    });
+  }
+
+  if (ruta === '/confirm' && metodo === 'POST') {
+    const b = cuerpo(event);
+    const conf = {
+      id: crypto.randomUUID(),
+      estId: b.estId || EST_DEFAULT,
+      annId: b.annId || null,
+      userId: b.userId || null,
+      userName: String(b.name || 'Anónimo').slice(0, 60),
+      action: b.action === 'ayuda' ? 'ayuda' : 'entendido',
+      ts: new Date().toISOString(),
+    };
+    await dynamo.put(config.TABLES.confirmaciones, 'EST#' + conf.estId, 'CONF#' + conf.ts + '#' + conf.id, {
+      accion: conf.action, persona: conf.userName, anuncio: conf.annId || '', ts: conf.ts,
+    });
+    const T = config.TABLES.conexiones;
+    if (T && config.WS_ENDPOINT) {
+      const ops = await dynamo.query(T, 'OP#' + conf.estId, 'CONN#', 10).catch(() => []);
+      for (const c of ops) {
+        await postToConnection(c.sk.replace('CONN#', ''), { kind: 'confirmation', confirmation: conf }).catch(() => {});
+      }
+    }
+    console.log(JSON.stringify({ evt: 'confirmacion', estId: conf.estId, accion: conf.action }));
+    return respuesta(200, { confirmation: conf });
+  }
+
+  if (ruta === '/confirmations' && metodo === 'GET') {
+    const estId = q.estId || EST_DEFAULT;
+    const filas = await dynamo.query(config.TABLES.confirmaciones, 'EST#' + estId, 'CONF#', 30);
+    return respuesta(200, {
+      confirmations: filas.map((f) => ({ userName: f.persona, action: f.accion, annId: f.anuncio, ts: f.ts })),
+    });
+  }
+
+  if (ruta === '/history' && metodo === 'GET') {
+    const estId = q.estId || EST_DEFAULT;
+    const filas = await dynamo.query(config.TABLES.anuncios, 'EST#' + estId, 'ANN#', 20);
+    return respuesta(200, {
+      announcements: filas.map((f) => ({
+        id: (f.sk || '').split('#').pop(), ts: f.ts, summary: f.summary, ref: f.ref,
+        deliveries: f.entregas, iaCalls: f.interpretaciones || 1, latencyMs: f.latenciaMs,
+      })),
+    });
+  }
+
+  // Respaldo de la entrega: si el WebSocket no está disponible, la pantalla consulta aquí.
+  if (ruta === '/alerts' && metodo === 'GET') {
+    const key = String(q.key || '').toLowerCase();
+    const desde = q.since || new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const estId = q.estId || EST_DEFAULT;
+    const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
+    const user = usuarios.find((u) => userKey(u) === key);
+    if (!user) return respuesta(200, { announcements: [] });
+    const filas = await dynamo.query(config.TABLES.anuncios, 'EST#' + estId, 'ANN#', 50);
+    const alerts = filas
+      .filter((f) => f.ts > desde)
+      .map((f) => ({ id: (f.sk || '').split('#').pop(), ts: f.ts, summary: f.summary, ref: f.ref, type: f.tipo }))
+      .filter((a) => isRelevant(user, a));
+    return respuesta(200, { announcements: alerts });
+  }
+
+  if (ruta === '/metrics' && metodo === 'GET') {
+    const estId = q.estId || EST_DEFAULT;
+    const anns = await dynamo.query(config.TABLES.anuncios, 'EST#' + estId, 'ANN#', 100);
+    const confs = await dynamo.query(config.TABLES.confirmaciones, 'EST#' + estId, 'CONF#', 100);
+    const salida = {
+      estId,
+      local: {
+        anuncios: anns.length,
+        entregas: anns.reduce((n, a) => n + (a.entregas || 0), 0),
+        interpretaciones: anns.length,
+        latenciaMs: anns.length ? Math.round(anns.reduce((n, a) => n + (a.latenciaMs || 0), 0) / anns.length) : 0,
+        confirmaciones: confs.length,
+      },
+      cloudwatch: null,
+      cloudwatchError: null,
+    };
+    try {
+      const dims = { Establecimiento: estId };
+      salida.cloudwatch = {
+        anuncios: await cloudwatch.sum('AnunciosProcesados', 3, dims),
+        entregas: await cloudwatch.sum('Entregas', 3, dims),
+        interpretaciones: await cloudwatch.sum('InterpretacionesIA', 3, dims),
+      };
+    } catch (e) { salida.cloudwatchError = e.message.slice(0, 160); }
+    return respuesta(200, salida);
+  }
+
+  return respuesta(404, { error: 'no encontrado', ruta });
+}
+
+// ---------- rutas WebSocket ----------
+async function websocket(event) {
+  const ruta = event.requestContext.routeKey;
+  const id = event.requestContext.connectionId;
+  const T = config.TABLES.conexiones;
+
+  if (ruta === '$connect') {
+    return { statusCode: 200 };
+  }
+  if (ruta === '$disconnect') {
+    // Indice por connectionId para poder borrar la conexion al cerrarse.
+    try {
+      const idx = await dynamo.get(T, 'IDX', id);
+      if (idx && idx.pk) await dynamo.del(T, idx.pk, 'CONN#' + id);
+      await dynamo.del(T, 'IDX', id);
+    } catch (e) { /* ya no estaba */ }
+    return { statusCode: 200 };
+  }
+  // $default: la pantalla se identifica al abrir el socket.
+  let b = {};
+  try { b = JSON.parse(event.body || '{}'); } catch (e) { b = {}; }
+  if (b.action === 'join') {
+    const pk = b.op ? 'OP#' + b.op : String(b.key || '').toLowerCase();
+    if (pk) {
+      await dynamo.put(T, pk, 'CONN#' + id, { estId: b.op || b.estId || '', ts: new Date().toISOString() });
+      await dynamo.put(T, 'IDX', id, { pk });
+    }
+  }
+  return { statusCode: 200 };
+}
+
+exports.handler = async (event) => {
+  if (event.requestContext && event.requestContext.routeKey) return websocket(event);
+  try {
+    return await http(event);
+  } catch (e) {
+    console.error('handler:', e.stack || e.message);
+    return respuesta(500, { error: e.message });
+  }
+};

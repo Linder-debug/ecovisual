@@ -3,108 +3,285 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EcoVisual · Establecimiento</title>
+<title>EcoVisual · Panel del establecimiento</title>
 <link rel="stylesheet" href="/style.css">
+<style>
+  .pipe{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 0}
+  .pipe .step{border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-size:12px;color:var(--muted);background:#0e1428}
+  .pipe .step b{color:var(--ink);font-weight:600}
+  .pipe .step.done{border-color:#2f7d63;background:#0f2a22;color:#8ff0cf}
+  .pipe .step.done b{color:#8ff0cf}
+  .pipe .step.now{border-color:var(--accent);background:#10312a;color:var(--accent);box-shadow:0 0 0 2px rgba(56,225,176,.15)}
+  .pipe .step.now b{color:var(--accent)}
+  .pend{border:1px solid var(--accent);border-radius:14px;padding:14px;margin-top:14px;background:#0f1b2a}
+  .pend h4{margin:0 0 8px;font-size:14px;color:var(--accent)}
+  .pend label{margin-top:8px}
+  .pend input{font-size:14px;padding:10px}
+</style>
 </head>
 <body>
-<header><div class="logo">EV</div><div><h1>Cabina del establecimiento</h1><div class="sub">Anuncia por micrófono o escribe el aviso <span class="badge" id="engine">motor…</span></div></div></header>
+<header>
+  <div class="logo">EV</div>
+  <div style="flex:1">
+    <h1 id="estName">Panel del establecimiento</h1>
+    <div class="sub">El anuncio se emite una vez; el operador valida y solo llega a quien le afecta</div>
+  </div>
+  <select id="estPick" style="max-width:280px"></select>
+</header>
 <main>
-  <div class="card">
-    <label for="text">Anuncio</label>
-    <textarea id="text">Atención pasajeros del vuelo LA2045 con destino Cusco: el vuelo cambia de puerta 12 a puerta 18.</textarea>
-    <div class="row">
-      <button class="primary" id="send">Emitir anuncio</button>
-      <button class="mic" id="mic">🎙 Escuchar micrófono</button>
-      <button class="ghost" id="clear">Limpiar historial</button>
+  <div class="pipe" id="pipe"></div>
+
+  <div class="grid two" style="margin-top:16px">
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:16px">1 · Cabina de anuncios</h2>
+      <p class="sub" style="margin:0 0 8px">Habla por el micrófono o escribe el aviso.</p>
+      <textarea id="text">Atención pasajeros del vuelo LA2045 con destino Cusco: el vuelo cambia de puerta 12 a puerta 18.</textarea>
+      <div class="row">
+        <button class="primary" id="emit">🎙 Interpretar anuncio</button>
+        <button class="ghost" id="mic">Usar micrófono</button>
+      </div>
+      <div class="row"><button class="ghost" id="example">Ejemplo: llamado por nombre</button></div>
+      <div class="pend" id="pend" style="display:none">
+        <h4>4 · Validación del operador</h4>
+        <p class="sub" style="margin:0 0 6px">Esto entendió Bedrock. Corrige si hace falta y recién entonces se envía.</p>
+        <label for="pSummary">Resumen para el pasajero</label>
+        <input id="pSummary">
+        <label for="pAction">Acción</label>
+        <input id="pAction">
+        <label for="pRef">Referencia (vuelo, turno o nombre)</label>
+        <input id="pRef">
+        <div class="row">
+          <button class="primary" id="validar">Validar y enviar</button>
+          <button class="ghost" id="descartar">Descartar</button>
+        </div>
+      </div>
+      <div class="item" style="margin-top:14px" id="iaMetric">Una sola interpretación de IA por anuncio, sin importar cuántas personas escuchen.</div>
     </div>
-    <p class="foot" id="out"></p>
+
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:16px">Este lugar, accesible con un QR</h2>
+      <p class="sub" style="margin:0 0 10px">El QR abre la pantalla del usuario ya unida a este establecimiento. Sirve para cualquier lugar con altavoces: aeropuerto, clínica, banco, municipalidad.</p>
+      <div id="qr" style="background:#fff;padding:12px;border-radius:12px;display:inline-block"></div>
+      <div class="item" style="margin-top:12px" id="qrLink"></div>
+      <div class="row">
+        <input id="newEst" placeholder="Otro lugar (ej. Municipalidad de Lima)" style="flex:1;min-width:200px">
+        <button class="ghost" id="addEst">Crear QR</button>
+      </div>
+    </div>
   </div>
+
+  <div class="grid two" style="margin-top:18px">
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:16px">9 · Respuestas de las personas</h2>
+      <p class="sub" style="margin:0 0 8px">Lo que confirman o piden desde su pantalla, en vivo.</p>
+      <div class="list" id="confs"><div class="item">Todavía nadie respondió.</div></div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:16px">10 · Monitoreo (CloudWatch)</h2>
+      <p class="sub" style="margin:0 0 8px">Métricas publicadas en Amazon CloudWatch, últimas 3 horas.</p>
+      <div class="list" id="metrics"><div class="item">Consultando…</div></div>
+    </div>
+  </div>
+
   <div class="card" style="margin-top:18px">
-    <div class="sub">Historial de anuncios emitidos</div>
-    <div class="list" id="hist"></div>
+    <h2 style="margin:0 0 6px;font-size:16px">Anuncios emitidos</h2>
+    <div class="list" id="history"><div class="item">Ninguno todavía.</div></div>
   </div>
+
+  <p class="foot" id="pie">EcoVisual · hackatón AWS desde cero · Código Facilito · reto Impacto social</p>
 </main>
-<script src="/recorder.js"></script>
+<script src="/vendor/qrcode.min.js"></script>
 <script>
-const $ = (s)=>document.querySelector(s);
-let rec = null;
+const $ = (s) => document.querySelector(s);
+const API = '__API_URL__';           // vacio = mismo servidor (modo local)
+const WSURL = '__WS_URL__';
+// Todo lo que empieza con /api/ se manda a API Gateway cuando la pagina vive en S3.
+const _fetch = window.fetch.bind(window);
+window.fetch = (u, o) => _fetch((API && typeof u === 'string' && u.indexOf('/api/') === 0) ? API + u.slice(4) : u, o);
 
-$('#send').addEventListener('click', send);
+let est = null, ws = null, qr = null, pendiente = null;
 
-async function send(text){
-  // Si viene del clic, el argumento es el evento, no el texto.
-  const t = (typeof text === 'string' ? text : ($('#text').value || '')).trim();
-  if (!t) return;
-  const r = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text: t }) });
-  const d = await r.json();
-  $('#out').innerHTML = d.announcement
-    ? 'Emitido: <b>' + d.announcement.summary + '</b> · entregado a ' + d.deliveredTo + ' persona(s)'
-    : 'No se pudo emitir';
-  load();
+const PASOS = [
+  ['1', 'Micrófono'], ['2', 'Transcribe'], ['3', 'Bedrock'], ['4', 'Validación'],
+  ['5', 'Lambda'], ['6', 'DynamoDB'], ['7', 'Distribución'], ['8', 'Pasajeros'],
+  ['9', 'Confirmación'], ['10', 'Panel'],
+];
+
+function pintarPipeline(hasta) {
+  $('#pipe').innerHTML = PASOS.map(([n, t], i) => {
+    const clase = i < hasta ? 'step done' : (i === hasta ? 'step now' : 'step');
+    return '<span class="' + clase + '"><b>' + n + '</b> ' + t + '</span>';
+  }).join('');
 }
 
-async function load(){
-  const r = await fetch('/api/history');
-  const d = await r.json();
-  $('#hist').innerHTML = d.announcements.map(a =>
-    '<div class="item"><b>' + a.summary + '</b><span class="badge">' + a.type + '</span><br>' + a.raw + '</div>'
-  ).join('') || '<div class="item">Sin anuncios todavía</div>';
+async function cargarLugares(){
+  const d = await fetch('/api/est').then((r) => r.json());
+  const sel = $('#estPick');
+  sel.innerHTML = '';
+  for (const e of d.establishments) {
+    const o = document.createElement('option');
+    o.value = e.id; o.textContent = e.name;
+    sel.appendChild(o);
+  }
+  const guardado = localStorage.getItem('ev_est');
+  sel.value = (guardado && d.establishments.some((e) => e.id === guardado)) ? guardado : d.establishments[0].id;
+  await elegir(sel.value);
+  sel.addEventListener('change', () => elegir(sel.value));
 }
 
-// Micrófono: con AWS configurado graba y manda el audio (Transcribe);
-// sin AWS usa el reconocimiento del navegador para que la demo siga funcionando.
-let grabando = null;
-$('#mic').addEventListener('click', async () => {
-  if (grabando) {
-    const audio = await grabando.stop();
-    grabando = null;
-    $('#mic').classList.remove('rec');
-    $('#mic').textContent = '🎙 Escuchar micrófono';
-    $('#out').textContent = 'Procesando el audio…';
-    try {
-      const r = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ audioBase64: audio.base64 }) });
-      const d = await r.json();
-      if (d.announcement) {
-        $('#text').value = d.announcement.raw;
-        $('#out').innerHTML = 'Transcrito y emitido: <b>' + d.announcement.summary + '</b> · entregado a ' + d.deliveredTo + ' persona(s)';
-        load();
-      } else {
-        $('#out').textContent = 'No se pudo procesar el audio: ' + (d.error || 'error');
-      }
-    } catch (e) { $('#out').textContent = 'Error: ' + e.message; }
-    return;
-  }
-  const usaAws = await EcoRecorder.engineIsAws();
-  if (usaAws && navigator.mediaDevices) {
-    grabando = await EcoRecorder.recordAudio();
-    $('#mic').classList.add('rec');
-    $('#mic').textContent = '⏹ Detener y emitir';
-    $('#out').textContent = 'Grabando el anuncio… vuelve a tocar para emitirlo.';
-    return;
-  }
-  $('#out').textContent = 'Escuchando con el reconocimiento del navegador…';
+async function elegir(id){
+  localStorage.setItem('ev_est', id);
+  const d = await fetch('/api/est').then((r) => r.json());
+  est = d.establishments.find((e) => e.id === id);
+  $('#estName').textContent = est ? est.name : 'Panel';
+  const link = location.origin + '/usuario.html?est=' + encodeURIComponent(id);
+  $('#qr').innerHTML = '';
+  qr = new QRCode($('#qr'), { text: link, width: 180, height: 180, correctLevel: QRCode.CorrectLevel.M });
+  $('#qrLink').innerHTML = 'Enlace del QR: <b>' + link + '</b>';
+  conectar();
+  cargarHistorial();
+  cargarConfirmaciones();
+  cargarMetricas();
+  pintarPipeline(0);
+}
+
+function conectar(){
+  if (!WSURL || !est) return;
+  if (ws) { try { ws.close(); } catch (e) {} }
+  ws = new WebSocket(WSURL);
+  ws.onopen = () => ws.send(JSON.stringify({ action: 'join', op: est.id }));
+  ws.onmessage = (ev) => {
+    let d; try { d = JSON.parse(ev.data); } catch(e){ return; }
+    if (d.kind === 'confirmation') { pintarConfirmacion(d.confirmation, true); cargarMetricas(); }
+    if (d.kind === 'announcement') cargarHistorial();
+  };
+  ws.onclose = () => { setTimeout(() => { if (est) conectar(); }, 3000); };
+}
+
+// Pasos 1-3: el anuncio se interpreta y queda pendiente de validación.
+async function interpretar(){
+  const text = $('#text').value.trim();
+  if (!text) { alert('Escribe el anuncio'); return; }
+  $('#emit').disabled = true;
+  pintarPipeline(2);
   try {
-    const t = await EcoRecorder.browserSpeech();
-    $('#text').value = t;
-    $('#out').textContent = 'Escuché: ' + t;
-    send(t);
-  } catch (e) {
-    $('#out').textContent = 'Micrófono no disponible (' + e.message + '); escribe el anuncio.';
+    const r = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ text, estId: est.id }) });
+    const d = await r.json();
+    if (d.error) { alert(d.error); return; }
+    pendiente = d.announcement;
+    pintarPipeline(3);
+    $('#pSummary').value = d.announcement.summary || '';
+    $('#pAction').value = d.announcement.action || '';
+    $('#pRef').value = d.announcement.ref || '';
+    $('#pend').style.display = 'block';
+    $('#iaMetric').innerHTML = '<b>1 interpretación de IA</b> · ' +
+      (d.announcement.confidence === 'bedrock' ? 'Bedrock' : 'reglas locales') + ' · ' +
+      d.announcement.latencyMs + ' ms · afectaría a ' + d.afectados + ' persona(s). Esperando tu validación.';
+  } finally { $('#emit').disabled = false; }
+}
+
+// Pasos 4-8: con la validación del operador sale a los pasajeros.
+async function validar(){
+  if (!pendiente) return;
+  $('#validar').disabled = true;
+  pintarPipeline(4);
+  try {
+    const r = await fetch('/api/validate', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ estId: est.id, annId: pendiente.id,
+        summary: $('#pSummary').value.trim(), action: $('#pAction').value.trim(), ref: $('#pRef').value.trim() }) });
+    const d = await r.json();
+    if (d.error) { alert(d.error); return; }
+    pintarPipeline(8);
+    $('#iaMetric').innerHTML = '<b>1 interpretación de IA · ' + d.deliveredTo + ' entrega(s)</b>' +
+      (pendiente.latencyMs ? ' · ' + pendiente.latencyMs + ' ms de interpretación' : '') +
+      (pendiente.translateCalls ? ' · ' + pendiente.translateCalls + ' traducción(es)' : '') +
+      ' · validado por el operador y distribuido por Lambda';
+    $('#pend').style.display = 'none';
+    pendiente = null;
+    cargarHistorial();
+    cargarMetricas();
+  } finally { $('#validar').disabled = false; }
+}
+
+async function cargarHistorial(){
+  const d = await fetch('/api/history?estId=' + encodeURIComponent(est.id)).then((r) => r.json());
+  const caja = $('#history');
+  if (!d.announcements.length) { caja.innerHTML = '<div class="item">Ninguno todavía.</div>'; return; }
+  caja.innerHTML = d.announcements.slice(0, 8).map((a) =>
+    '<div class="item"><b>' + a.summary + '</b><br>' +
+    '1 interpretación de IA · ' + (a.deliveries || 0) + ' entrega(s) · ' + (a.latencyMs || 0) + ' ms</div>').join('');
+}
+
+async function cargarConfirmaciones(){
+  const d = await fetch('/api/confirmations?estId=' + encodeURIComponent(est.id)).then((r) => r.json());
+  const caja = $('#confs');
+  if (!d.confirmations.length) { caja.innerHTML = '<div class="item">Todavía nadie respondió.</div>'; return; }
+  caja.innerHTML = '';
+  d.confirmations.slice(0, 12).forEach((c) => pintarConfirmacion(c, false));
+}
+
+function pintarConfirmacion(c, prepend){
+  const caja = $('#confs');
+  if (caja.children.length === 1 && caja.children[0].textContent.includes('nadie respondió')) caja.innerHTML = '';
+  const div = document.createElement('div');
+  div.className = 'item';
+  div.innerHTML = '<b>' + c.userName + '</b> · ' +
+    (c.action === 'ayuda' ? '<span style="color:#ff8f8f">necesita ayuda</span>' : '<span class="ok">entendió el aviso</span>') +
+    ' · ' + new Date(c.ts).toLocaleTimeString('es-PE');
+  if (prepend) caja.prepend(div); else caja.appendChild(div);
+  pintarPipeline(9);
+}
+
+async function cargarMetricas(){
+  const caja = $('#metrics');
+  const d = await fetch('/api/metrics?estId=' + encodeURIComponent(est.id)).then((r) => r.json());
+  const l = d.local;
+  let html = '<div class="item"><b>' + l.anuncios + '</b> anuncios · <b>' + l.entregas + '</b> entregas · <b>' +
+    l.interpretaciones + '</b> interpretaciones de IA · <b>' + l.confirmaciones + '</b> respuestas</div>' +
+    '<div class="item">Latencia media de interpretación: <b>' + l.latenciaMs + ' ms</b></div>';
+  if (d.cloudwatch) {
+    html += '<div class="item">CloudWatch (3 h): ' + d.cloudwatch.anuncios + ' anuncios · ' +
+      d.cloudwatch.entregas + ' entregas · ' + d.cloudwatch.interpretaciones + ' interpretaciones <span class="badge ok">leyendo de CloudWatch</span></div>';
+  } else if (d.cloudwatchError) {
+    html += '<div class="item">CloudWatch: ' + d.cloudwatchError + '</div>';
+  } else {
+    html += '<div class="item">CloudWatch no está configurado en este entorno.</div>';
   }
+  caja.innerHTML = html;
+}
+
+$('#emit').addEventListener('click', interpretar);
+$('#validar').addEventListener('click', validar);
+$('#descartar').addEventListener('click', () => { pendiente = null; $('#pend').style.display = 'none'; pintarPipeline(0); });
+$('#example').addEventListener('click', () => { $('#text').value = 'Se solicita a Julio Ramos acercarse al módulo de informes.'; });
+$('#mic').addEventListener('click', () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('#iaMetric').textContent = 'Este navegador no tiene micrófono disponible; escribe el anuncio.'; return; }
+  const rec = new SR(); rec.lang = 'es-PE';
+  rec.onresult = (e) => { $('#text').value = e.results[0][0].transcript; interpretar(); };
+  rec.start();
+});
+$('#addEst').addEventListener('click', async () => {
+  const name = $('#newEst').value.trim();
+  if (!name) return;
+  const d = await fetch('/api/est', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name }) }).then((r) => r.json());
+  if (d.establishment) { $('#newEst').value = ''; await cargarLugares(); $('#estPick').value = d.establishment.id; await elegir(d.establishment.id); }
 });
 
-// Muestra con qué motor corre la demo: es lo que el jurado tiene que ver.
-fetch('/api/status').then(r => r.json()).then(d => {
-  $('#engine').textContent = d.engine === 'aws' ? 'motor: AWS' : 'motor: local';
-  $('#engine').className = 'badge' + (d.engine === 'aws' ? ' ok' : '');
+// El pie dice la verdad de lo que está corriendo.
+fetch('/api/status').then((r) => r.json()).then((s) => {
+  const pie = document.getElementById('pie');
+  if (!pie) return;
+  pie.textContent = s.engine === 'aws'
+    ? 'Corriendo en AWS · ' + (s.arquitectura || 'api-gateway + lambda') + ' · Bedrock ' + (s.model || '') +
+      ' · Transcribe · DynamoDB · CloudWatch · Translate · SNS · WebSocket'
+    : 'Modo local sin AWS: las reglas de lib/parse.js clasifican el anuncio.';
 }).catch(() => {});
 
-$('#clear').addEventListener('click', async () => {
-  await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text: '' }) }).catch(()=>{});
-  $('#hist').innerHTML = '';
-});
-
-load();
+cargarLugares();
+setInterval(() => { if (est) { cargarConfirmaciones(); cargarMetricas(); cargarHistorial(); } }, 6000);
 </script>
 </body>
 </html>

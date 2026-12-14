@@ -9,6 +9,9 @@ const { classify, awsEnabled } = require('./aws/provider');
 const config = require('./aws/config');
 const s3 = require('./aws/s3');
 const sns = require('./aws/sns');
+const dynamo = require('./aws/dynamo');
+const cloudwatch = require('./aws/cloudwatch');
+const { translate } = require('./aws/translate');
 const { transcribeS3Object } = require('./aws/transcribe');
 
 const PORT = process.env.PORT || 3000;
@@ -16,10 +19,20 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
-let state = { users: [], announcements: [] };
+const EST_DEFAULT = 'aero-jorge-chavez';
+const EST_SEED = [
+  { id: EST_DEFAULT, name: 'Aeropuerto Jorge Chávez', tipo: 'aeropuerto' },
+  { id: 'clinica-san-pablo', name: 'Clínica San Pablo', tipo: 'clinica' },
+  { id: 'banco-tramites', name: 'Banco · módulo de trámites', tipo: 'oficina' },
+];
+
+let state = { establishments: [], users: [], announcements: [], confirmations: [], pendientes: [] };
 try {
-  if (fs.existsSync(STATE_FILE)) state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+  if (fs.existsSync(STATE_FILE)) state = Object.assign(state, JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')));
 } catch (e) { console.error('no pude leer state.json', e.message); }
+if (!state.establishments || !state.establishments.length) state.establishments = EST_SEED.slice();
+if (!state.confirmations) state.confirmations = [];
+if (!state.pendientes) state.pendientes = [];
 
 function saveState() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -43,6 +56,19 @@ function push(target, payload) {
   return n;
 }
 
+function slug(texto) {
+  return String(texto || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+function establishment(id) {
+  return state.establishments.find((e) => e.id === id) || null;
+}
+
 // ---------- relevancia: a quién le importa este anuncio ----------
 function isRelevant(user, ann) {
   const ref = String(user.ref || '').toUpperCase().replace(/\s+/g, '');
@@ -56,17 +82,86 @@ function isRelevant(user, ann) {
   return !!ann.ref && String(ann.ref).toUpperCase().replace(/\s+/g, '') === ref;
 }
 
-// ---------- un anuncio: audio o texto -> clasificar -> entregar ----------
-async function handleAnnounce(body) {
+// ---------- persistencia: DynamoDB y S3, sin romper la demo si fallan ----------
+async function guardarEnDynamo(ann, afectados) {
+  if (!config.TABLES.usuarios) return 'sin tabla';
+  try {
+    await dynamo.put(config.TABLES.anuncios, 'EST#' + ann.estId, 'ANN#' + ann.ts + '#' + ann.id, {
+      tipo: 'anuncio',
+      summary: ann.summary,
+      ref: ann.ref || '',
+      entregas: ann.delivered.length,
+      interpretaciones: 1,
+      latenciaMs: ann.latencyMs,
+      ts: ann.ts,
+    });
+    for (const u of afectados) {
+      await dynamo.put(config.TABLES.usuarios, 'EST#' + ann.estId, 'USER#' + userKey(u), {
+        tipo: 'preferencia',
+        nombre: u.name,
+        kind: u.kind,
+        ref: u.ref,
+        lang: u.lang || 'es',
+        actualizado: new Date().toISOString(),
+      });
+    }
+    return 'ok';
+  } catch (e) {
+    console.error('DynamoDB:', e.message);
+    return e.message.slice(0, 160);
+  }
+}
+
+async function metricas(ann) {
+  const dims = { Establecimiento: ann.estId };
+  try {
+    await cloudwatch.putMetrics([
+      { nombre: 'AnunciosProcesados', valor: 1, unidad: 'Count', dimensiones: dims },
+      { nombre: 'Entregas', valor: ann.delivered.length, unidad: 'Count', dimensiones: dims },
+      { nombre: 'InterpretacionesIA', valor: 1, unidad: 'Count', dimensiones: dims },
+      { nombre: 'LatenciaInterpretacion', valor: ann.latencyMs || 0, unidad: 'Milliseconds', dimensiones: dims },
+    ]);
+    return 'ok';
+  } catch (e) {
+    console.error('CloudWatch:', e.message);
+    return e.message.slice(0, 160);
+  }
+}
+
+// Traduce una sola vez por idioma, no una vez por persona.
+async function traducirPara(ann, idiomas) {
+  ann.translations = ann.translations || {};
+  let llamadas = 0;
+  for (const lang of idiomas) {
+    if (!lang || lang === 'es' || ann.translations[lang]) continue;
+    try {
+      const summary = await translate(ann.summary, lang);
+      const action = ann.action ? await translate(ann.action, lang) : '';
+      ann.translations[lang] = { summary, action };
+      llamadas++;
+    } catch (e) {
+      ann.translations[lang] = { error: e.message.slice(0, 120) };
+      console.error('Translate:', e.message);
+    }
+  }
+  return llamadas;
+}
+
+// ---------- paso 1-3: audio o texto -> interpretar -> queda pendiente ----------
+async function interpretar(body) {
+  const estId = establishment(body.estId) ? body.estId : EST_DEFAULT;
   let text = String(body.text || '').slice(0, 2000);
   let audioKey = null;
 
   // Con AWS configurado, el audio se guarda en S3 y se transcribe con Transcribe.
   if (!text && body.audioBase64 && awsEnabled()) {
     const buf = Buffer.from(body.audioBase64, 'base64');
-    audioKey = 'anuncios/' + Date.now() + '.wav';
-    const uri = await s3.putObject(audioKey, buf, 'audio/wav');
-    text = await transcribeS3Object(uri, 'ecovisual-' + Date.now());
+    // El navegador manda webm/opus; también se acepta wav. Transcribe entiende los dos.
+    const mime = String(body.audioMime || 'audio/wav').toLowerCase();
+    const formato = mime.indexOf('webm') >= 0 ? 'webm' : (mime.indexOf('ogg') >= 0 ? 'ogg' : 'wav');
+    audioKey = 'anuncios/' + Date.now() + '.' + formato;
+    const uri = await s3.putObject(audioKey, buf, mime);
+    text = await transcribeS3Object(uri, 'ecovisual-' + Date.now(), formato);
   }
   if (!text.trim()) {
     throw new Error(body.audioBase64
@@ -74,16 +169,67 @@ async function handleAnnounce(body) {
       : 'anuncio vacío');
   }
 
+  // Una sola interpretación con IA por anuncio, sin importar cuántas personas escuchan.
+  const t0 = Date.now();
   const parsed = await classify(text);
-  const ann = Object.assign({ id: crypto.randomUUID(), ts: new Date().toISOString(), raw: text, audioKey }, parsed, { delivered: [] });
+  const latencyMs = Date.now() - t0;
+  // El último motor que respondió de verdad: bedrock, local-fallback o local.
+  state.lastEngine = parsed.confidence || 'local';
 
-  for (const u of state.users) {
-    if (!isRelevant(u, ann)) continue;
+  const ann = Object.assign({
+    id: crypto.randomUUID(),
+    estId,
+    ts: new Date().toISOString(),
+    raw: text,
+    audioKey,
+    latencyMs,
+    iaCalls: 1,
+    translateCalls: 0,
+    delivered: [],
+  }, parsed);
+
+  const afectados = state.users.filter((u) => (u.estId || EST_DEFAULT) === estId && isRelevant(u, ann));
+  ann.afectados = afectados.length;
+  ann.estado = 'pendiente';
+
+  // Queda guardado como pendiente: todavía no sale nada a nadie.
+  state.pendientes = state.pendientes || [];
+  state.pendientes.unshift(ann);
+  state.pendientes = state.pendientes.slice(0, 50);
+  saveState();
+  return ann;
+}
+
+// ---------- paso 4-8: el operador valida y recién ahí se distribuye ----------
+async function validar(body) {
+  const id = body.annId;
+  state.pendientes = state.pendientes || [];
+  const idx = state.pendientes.findIndex((a) => a.id === id);
+  if (idx < 0) throw new Error('ese anuncio ya no está pendiente');
+  const ann = state.pendientes[idx];
+  if (body.summary) ann.summary = String(body.summary).slice(0, 200);
+  if (body.action) ann.action = String(body.action).slice(0, 200);
+  if (body.ref) ann.ref = String(body.ref).toUpperCase().slice(0, 40);
+  ann.estado = 'enviado';
+
+  const afectados = state.users.filter((u) => (u.estId || EST_DEFAULT) === ann.estId && isRelevant(u, ann));
+  const idiomas = [...new Set(afectados.map((u) => u.lang || 'es'))].filter((l) => l !== 'es');
+  ann.translateCalls = await traducirPara(ann, idiomas);
+  ann.delivered = [];
+
+  for (const u of afectados) {
+    const lang = u.lang || 'es';
+    const t = (ann.translations && ann.translations[lang]) || null;
     const payload = {
       kind: 'alert',
       announcement: {
-        id: ann.id, ts: ann.ts, summary: ann.summary, action: ann.action,
+        id: ann.id, estId: ann.estId, ts: ann.ts,
+        summary: (t && t.summary) || ann.summary,
+        action: (t && t.action) || ann.action,
         ref: ann.ref, type: ann.type, fields: ann.fields,
+        lang,
+        iaCalls: 1,
+        deliveries: afectados.length,
       },
     };
     if (push(userKey(u), payload) > 0) ann.delivered.push(u.id);
@@ -92,7 +238,7 @@ async function handleAnnounce(body) {
   // El aviso que tiene que llegar aunque la pestaña esté cerrada.
   if (config.SNS_TOPIC_ARN) {
     try {
-      const r = await sns.publish(ann.summary, JSON.stringify({ summary: ann.summary, action: ann.action, ref: ann.ref }));
+      const r = await sns.publish(ann.summary, JSON.stringify({ summary: ann.summary, action: ann.action, ref: ann.ref, estId: ann.estId }));
       ann.snsMessageId = r.messageId;
     } catch (e) {
       ann.snsError = e.message.slice(0, 200);
@@ -100,8 +246,7 @@ async function handleAnnounce(body) {
     }
   }
 
-  // Historial: en S3 si hay bucket configurado. Se espera la respuesta para
-  // poder mostrar en /api/status y en el propio anuncio que S3 respondió.
+  // Historial en S3 y preferencias en DynamoDB.
   if (awsEnabled()) {
     try {
       ann.historial = await s3.putObject('historial/' + ann.id + '.json', JSON.stringify(ann), 'application/json');
@@ -110,11 +255,50 @@ async function handleAnnounce(body) {
       console.error('S3 historial:', e.message);
     }
   }
+  ann.dynamo = await guardarEnDynamo(ann, afectados);
+  ann.cloudwatch = await metricas(ann);
 
+  state.pendientes = state.pendientes.filter((a) => a.id !== ann.id);
   state.announcements.unshift(ann);
   state.announcements = state.announcements.slice(0, 100);
   saveState();
+
+  // El panel del operador ve el anuncio con su métrica de innovación.
+  push('op:' + ann.estId, {
+    kind: 'announcement',
+    announcement: {
+      id: ann.id, ts: ann.ts, summary: ann.summary, action: ann.action,
+      ref: ann.ref, type: ann.type, deliveries: afectados.length,
+      iaCalls: 1, latencyMs: ann.latencyMs || 0, translateCalls: ann.translateCalls,
+    },
+  });
   return ann;
+}
+
+// ---------- confirmaciones: el pasajero responde, el operador lo ve ----------
+function registrarConfirmacion(body) {
+  const ann = state.announcements.find((a) => a.id === body.annId);
+  const user = state.users.find((u) => u.id === body.userId);
+  const accion = body.action === 'ayuda' ? 'ayuda' : 'entendido';
+  const conf = {
+    id: crypto.randomUUID(),
+    estId: (ann && ann.estId) || (user && user.estId) || EST_DEFAULT,
+    annId: body.annId || null,
+    userId: body.userId || null,
+    userName: (user && user.name) || String(body.name || 'Anónimo').slice(0, 60),
+    action: accion,
+    ts: new Date().toISOString(),
+  };
+  state.confirmations.unshift(conf);
+  state.confirmations = state.confirmations.slice(0, 200);
+  saveState();
+  push('op:' + conf.estId, { kind: 'confirmation', confirmation: conf });
+  if (config.TABLES.confirmaciones) {
+    dynamo.put(config.TABLES.confirmaciones, 'EST#' + conf.estId, 'CONF#' + conf.ts + '#' + conf.id, {
+      tipo: 'confirmacion', accion, persona: conf.userName, anuncio: conf.annId || '', ts: conf.ts,
+    }).catch((e) => console.error('DynamoDB confirmación:', e.message));
+  }
+  return conf;
 }
 
 // ---------- HTTP ----------
@@ -141,6 +325,20 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
+function resumenLocal(estId) {
+  const anns = state.announcements.filter((a) => a.estId === estId);
+  const entregas = anns.reduce((n, a) => n + a.delivered.length, 0);
+  const lat = anns.length ? Math.round(anns.reduce((n, a) => n + (a.latencyMs || 0), 0) / anns.length) : 0;
+  return {
+    anuncios: anns.length,
+    entregas,
+    interpretaciones: anns.length,
+    traducciones: anns.reduce((n, a) => n + (a.translateCalls || 0), 0),
+    latenciaMs: lat,
+    confirmaciones: state.confirmations.filter((c) => c.estId === estId).length,
+  };
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
@@ -152,25 +350,45 @@ const server = http.createServer(async (req, res) => {
       bucket: config.BUCKET || null,
       model: config.BEDROCK_MODEL_ID || null,
       sns: !!config.SNS_TOPIC_ARN,
+      dynamo: config.TABLES.usuarios || null,
+      lastEngine: state.lastEngine || null,
+      metrics: config.METRIC_NS || null,
     });
+  }
+
+  if (p === '/api/est' && req.method === 'GET') {
+    return json(res, 200, { establishments: state.establishments });
+  }
+
+  if (p === '/api/est' && req.method === 'POST') {
+    const b = await readBody(req);
+    const name = String(b.name || '').trim().slice(0, 60);
+    if (!name) return json(res, 400, { error: 'falta el nombre' });
+    let id = slug(name) || 'lugar';
+    if (establishment(id)) id = id + '-' + String(Date.now()).slice(-4);
+    const est = { id, name, tipo: String(b.tipo || 'otro').slice(0, 20), createdAt: new Date().toISOString() };
+    state.establishments.push(est);
+    saveState();
+    return json(res, 200, { establishment: est });
   }
 
   if (p === '/api/register' && req.method === 'POST') {
     const b = await readBody(req);
     if (!b.name || !b.kind || !b.ref) return json(res, 400, { error: 'faltan datos' });
+    const estId = establishment(b.estId) ? b.estId : EST_DEFAULT;
     const user = {
       id: crypto.randomUUID(),
+      estId,
       name: String(b.name).slice(0, 60),
       kind: String(b.kind),
       ref: String(b.ref).slice(0, 40).toUpperCase(),
+      lang: String(b.lang || 'es').slice(0, 5),
       createdAt: new Date().toISOString(),
     };
     // Si la misma persona se registra dos veces, se actualiza en vez de duplicarse.
     const previo = state.users.find((u) => userKey(u) === userKey(user));
     if (previo) {
-      previo.name = user.name;
-      previo.ref = user.ref;
-      previo.kind = user.kind;
+      Object.assign(previo, { name: user.name, ref: user.ref, kind: user.kind, estId, lang: user.lang });
       saveState();
       return json(res, 200, { user: previo, actualizado: true });
     }
@@ -179,24 +397,74 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { user });
   }
 
-  if (p === '/api/users' && req.method === 'GET') return json(res, 200, { users: state.users });
+  if (p === '/api/users' && req.method === 'GET') {
+    const estId = url.searchParams.get('estId');
+    const users = estId ? state.users.filter((u) => u.estId === estId) : state.users;
+    return json(res, 200, { users });
+  }
 
   if (p === '/api/announce' && req.method === 'POST') {
     const b = await readBody(req);
     try {
-      const ann = await handleAnnounce(b);
+      const ann = await interpretar(b);
+      return json(res, 200, { announcement: ann, pendiente: true, afectados: ann.afectados });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  if (p === '/api/validate' && req.method === 'POST') {
+    const b = await readBody(req);
+    try {
+      const ann = await validar(b);
       return json(res, 200, { announcement: ann, deliveredTo: ann.delivered.length });
     } catch (e) {
       return json(res, 400, { error: e.message });
     }
   }
 
+  if (p === '/api/pending' && req.method === 'GET') {
+    const estId = url.searchParams.get('estId') || EST_DEFAULT;
+    return json(res, 200, { pendientes: (state.pendientes || []).filter((a) => a.estId === estId) });
+  }
+
+  if (p === '/api/confirm' && req.method === 'POST') {
+    const b = await readBody(req);
+    const conf = registrarConfirmacion(b);
+    return json(res, 200, { confirmation: conf });
+  }
+
+  if (p === '/api/confirmations' && req.method === 'GET') {
+    const estId = url.searchParams.get('estId') || EST_DEFAULT;
+    return json(res, 200, { confirmations: state.confirmations.filter((c) => c.estId === estId).slice(0, 30) });
+  }
+
+  if (p === '/api/metrics' && req.method === 'GET') {
+    const estId = url.searchParams.get('estId') || EST_DEFAULT;
+    const salida = { estId, local: resumenLocal(estId), cloudwatch: null, cloudwatchError: null };
+    if (awsEnabled()) {
+      try {
+        const dims = { Establecimiento: estId };
+        salida.cloudwatch = {
+          anuncios: await cloudwatch.sum('AnunciosProcesados', 3, dims),
+          entregas: await cloudwatch.sum('Entregas', 3, dims),
+          interpretaciones: await cloudwatch.sum('InterpretacionesIA', 3, dims),
+        };
+      } catch (e) {
+        salida.cloudwatchError = e.message.slice(0, 160);
+      }
+    }
+    return json(res, 200, salida);
+  }
+
   if (p === '/api/history' && req.method === 'GET') {
-    return json(res, 200, { announcements: state.announcements.slice(0, 20) });
+    const estId = url.searchParams.get('estId');
+    const lista = estId ? state.announcements.filter((a) => a.estId === estId) : state.announcements;
+    return json(res, 200, { announcements: lista.slice(0, 20) });
   }
 
   if (p === '/api/stream' && req.method === 'GET') {
-    const key = String(url.searchParams.get('key') || '').toLowerCase();
+    const key = String(url.searchParams.get('key') || url.searchParams.get('op') || '').toLowerCase();
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -211,7 +479,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Un QR por establecimiento: /e/<id> abre la pantalla de usuario ya unida a ese lugar.
+  const m = p.match(/^\/e\/([a-z0-9-]+)\/?$/);
   let file = p === '/' ? '/index.html' : p;
+  if (m) file = '/usuario.html';
+
   const full = path.join(PUBLIC_DIR, path.normalize(file).replace(/^(\.\.[\/\\])+/, ''));
   if (!full.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end('no'); }
   fs.readFile(full, (err, data) => {

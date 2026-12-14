@@ -36,9 +36,18 @@
           <button class="ghost" id="ex2">Ejemplo: llamado por nombre</button>
         </div>
         <div class="count" id="count">Anuncios emitidos: 0</div>
+        <div class="count" id="ia">Una interpretación de IA por anuncio.</div>
+        <div id="validarBox" style="display:none;border:1px solid var(--accent);border-radius:12px;padding:12px;margin-top:10px">
+          <div class="muted" style="color:var(--accent)"><b>4 · Validación del operador</b></div>
+          <div class="muted" id="vSummary" style="margin:6px 0"></div>
+          <div class="row" style="margin-top:6px">
+            <button class="primary" id="validar">Validar y enviar</button>
+            <button class="ghost" id="descartar">Descartar</button>
+          </div>
+        </div>
       </div>
       <div class="contrast" id="contrast">
-        <b>Julio</b> · vuelo LA2001 · <span id="julio">esperando…</span>
+        <b>Julio</b> · vuelo LA2001 · <span id="julio">conectando…</span>
       </div>
     </div>
     <div class="phone">
@@ -53,64 +62,161 @@
 </main>
 <script>
 const $ = (s)=>document.querySelector(s);
+const API = '__API_URL__';           // vacío = mismo servidor (modo local)
+const WSURL = '__WS_URL__';
+// Todo lo que empieza con /api/ se manda a API Gateway cuando la página vive en S3.
+const _fetch = window.fetch.bind(window);
+window.fetch = (u, o) => _fetch((API && typeof u === 'string' && u.indexOf('/api/') === 0) ? API + u.slice(4) : u, o);
+
 const KEY = (u) => (u.kind + ':' + String(u.ref||'').toUpperCase().replace(/\s+/g,'') + ':' + (u.name||'')).toLowerCase();
-let rosa = null, julio = null, es = null, emitted = 0;
+let rosa = null, julio = null, emitted = 0, pendiente = null;
+const cuenta = { rosa: 0, julio: 0 };   // mensajes que cada conexión recibió de verdad
 
 async function register(body){
   const r = await fetch('/api/register', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
   return (await r.json()).user;
 }
 
+// Dos conexiones reales, una por persona. Ninguna se cierra sola.
+function escuchar(user, marca){
+  if (WSURL) {
+    const ws = new WebSocket(WSURL);
+    ws.onopen = () => ws.send(JSON.stringify({ action:'join', key: KEY(user), estId: user.estId }));
+    ws.onmessage = (ev) => { let d; try { d = JSON.parse(ev.data); } catch(e){ return; } if (d.kind === 'alert') recibir(marca, d.announcement); };
+    return;
+  }
+  const es = new EventSource('/api/stream?key=' + encodeURIComponent(KEY(user)));
+  es.onopen = () => marcarEstado(marca, 0);
+  es.onmessage = (ev) => { let d; try { d = JSON.parse(ev.data); } catch(e){ return; } if (d.kind === 'alert') recibir(marca, d.announcement); };
+}
+
+function marcarEstado(marca, n){
+  if (marca === 'julio') $('#julio').textContent = 'conectado · ' + n + ' avisos recibidos';
+}
+
+function recibir(marca, a){
+  cuenta[marca]++;
+  if (marca === 'julio') { marcarEstado('julio', cuenta.julio); return; }  // si algún día le llega, se ve
+  pintar(a);
+  actualizarContador();
+}
+
+function actualizarContador(){
+  $('#count').textContent = 'Anuncios emitidos: ' + emitted +
+    ' · Rosa recibió ' + cuenta.rosa + ' · Julio recibió ' + cuenta.julio +
+    (ultimoServidor !== null ? ' · el servidor entregó a ' + ultimoServidor : '');
+}
+let ultimoServidor = null;
+
+function pintar(a){
+  $('#uidle').style.display = 'none';
+  const div = document.createElement('div');
+  div.className = 'alert';
+  div.innerHTML = '<div class="big">' + a.summary + '</div>' + (a.action ? '<div class="act">' + a.action + '</div>' : '') +
+    '<div class="row"><button class="primary" data-c="entendido">Entendido</button>' +
+    '<button class="ghost" data-c="ayuda">Necesito ayuda</button></div>' +
+    '<div class="muted" id="nota-' + a.id + '"></div>';
+  div.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', async () => {
+    await fetch('/api/confirm', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ annId: a.id, userId: rosa.id, name: rosa.name, estId: rosa.estId, action: b.getAttribute('data-c') }) });
+    const nota = document.getElementById('nota-' + a.id);
+    if (nota) nota.textContent = b.getAttribute('data-c') === 'ayuda'
+      ? 'Rosa pidió ayuda: el establecimiento lo ve en su panel.'
+      : 'Rosa confirmó que entendió: el establecimiento lo ve en su panel.';
+  }));
+  $('#ualerts').prepend(div);
+  if (navigator.vibrate) navigator.vibrate([200,100,200]);
+}
+
 async function boot(){
   rosa = await register({ name:'Rosa', kind:'vuelo', ref:'LA2045' });
   julio = await register({ name:'Julio', kind:'vuelo', ref:'LA2001' });
-  es = new EventSource('/api/stream?key=' + encodeURIComponent(KEY(rosa)));
-  es.onmessage = (ev) => {
-    let d; try { d = JSON.parse(ev.data); } catch(e){ return; }
-    if (d.kind !== 'alert') return;
-    const a = d.announcement;
-    $('#uidle').style.display = 'none';
-    const div = document.createElement('div');
-    div.className = 'alert';
-    div.innerHTML = '<div class="big">' + a.summary + '</div>' + (a.action ? '<div class="act">' + a.action + '</div>' : '');
-    $('#ualerts').prepend(div);
-    if (navigator.vibrate) navigator.vibrate([200,100,200]);
-    $('#julio').textContent = 'sin avisos · 0 mensajes';
-    if (es) { es.close(); es = null; }   // la demo se queda quieta para poder capturarla
-  };
-  await new Promise(r => setTimeout(r, 700));
-  await emit();
+  escuchar(rosa, 'rosa');
+  escuchar(julio, 'julio');
+  marcarEstado('julio', 0);
+  await new Promise(r => setTimeout(r, 900));
+  await interpretar();
 }
 
-async function emit(){
+// Paso 1-3: se interpreta (Bedrock) y queda pendiente de la validación del operador.
+async function interpretar(){
   const text = $('#text').value.trim();
   if (!text) return;
-  const r = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text }) });
-  const d = await r.json();
-  emitted++;
-  $('#count').textContent = 'Anuncios emitidos: ' + emitted + ' · entregado a ' + d.deliveredTo + ' persona(s)';
+  const d = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text }) }).then(r => r.json());
+  if (d.error) { $('#count').textContent = 'Error: ' + d.error; return; }
+  pendiente = d.announcement;
+  $('#vSummary').textContent = 'Se entendió: "' + d.announcement.summary + '" · afectaría a ' + d.afectados + ' persona(s).';
+  $('#validarBox').style.display = 'block';
+  $('#ia').textContent = '1 interpretación de IA · ' +
+    (d.announcement.confidence === 'bedrock' ? 'Bedrock' : (d.announcement.confidence === 'local-fallback' ? 'reglas locales (Bedrock falló)' : 'reglas locales')) +
+    ' · ' + d.announcement.latencyMs + ' ms';
 }
 
-$('#emit').addEventListener('click', emit);
-$('#ex2').addEventListener('click', () => {
-  $('#text').value = 'Se solicita a Rosa Quispe acercarse a la ventanilla 4.';
-  emit();
-});
-$('#mic').addEventListener('click', () => {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { $('#count').textContent = 'Este navegador no tiene micrófono disponible; escribe el anuncio.'; return; }
-  const rec = new SR(); rec.lang='es-PE';
-  rec.onresult = (e) => { $('#text').value = e.results[0][0].transcript; emit(); };
-  rec.start();
-});
+// Paso 4-8: con la validación del operador recién sale a los pasajeros.
+async function validar(){
+  if (!pendiente) return;
+  const d = await fetch('/api/validate', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ annId: pendiente.id }) }).then(r => r.json());
+  if (d.error) { $('#count').textContent = 'Error: ' + d.error; return; }
+  emitted++;
+  ultimoServidor = d.deliveredTo;
+  actualizarContador();
+  $('#ia').textContent = '1 interpretación de IA · ' + d.deliveredTo + ' entrega(s) · validado por el operador';
+  $('#validarBox').style.display = 'none';
+  pendiente = null;
+}
 
-// El pie dice la verdad de lo que está corriendo: AWS o reglas locales.
+// Micrófono real: se graba y el audio va a Transcribe (no al reconocimiento del navegador).
+let grabador = null, trozos = [];
+async function microfono(){
+  if (grabador && grabador.state === 'recording') { grabador.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    grabador = new MediaRecorder(stream);
+    trozos = [];
+    grabador.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
+    grabador.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(trozos, { type: grabador.mimeType || 'audio/webm' });
+      $('#ia').textContent = 'Subiendo audio a S3 y transcribiendo con Amazon Transcribe…';
+      const base64 = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+      const d = await fetch('/api/announce', { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ audioBase64: base64, audioMime: blob.type }) }).then(r => r.json());
+      if (d.error) { $('#ia').textContent = 'Transcribe: ' + d.error; return; }
+      pendiente = d.announcement;
+      $('#text').value = d.announcement.raw || '';
+      $('#vSummary').textContent = 'Transcribe oyó: "' + (d.announcement.raw || '') + '" · se entendió: "' + d.announcement.summary + '"';
+      $('#validarBox').style.display = 'block';
+      $('#ia').textContent = 'Audio en S3 · Transcribe lo pasó a texto · 1 interpretación de IA · ' +
+        (d.announcement.confidence === 'bedrock' ? 'Bedrock' : 'reglas locales') + ' · ' + d.announcement.latencyMs + ' ms';
+    };
+    grabador.start();
+    $('#mic').textContent = '⏹ Detener y transcribir';
+    $('#mic').classList.add('rec');
+  } catch (e) {
+    $('#ia').textContent = 'No se pudo abrir el micrófono: ' + e.message;
+  }
+}
+
+$('#emit').addEventListener('click', interpretar);
+$('#validar').addEventListener('click', validar);
+$('#descartar').addEventListener('click', () => { pendiente = null; $('#validarBox').style.display = 'none'; });
+$('#ex2').addEventListener('click', () => { $('#text').value = 'Se solicita a Julio Ramos acercarse al módulo de informes.'; });
+$('#mic').addEventListener('click', microfono);
+
+// El pie dice la verdad: si Bedrock falló y respondieron las reglas, lo dice.
 fetch('/api/status').then((r) => r.json()).then((s) => {
   const pie = document.getElementById('pie');
   if (!pie) return;
-  pie.textContent = s.engine === 'aws'
-    ? 'Corriendo en AWS (' + (s.model || 'Bedrock') + '): Bedrock entiende el anuncio y decide a quién afecta, S3 guarda el historial y SNS avisa al que no está mirando.'
-    : 'Modo local sin AWS: las reglas de lib/parse.js clasifican el anuncio. Con AWS configurado, Bedrock clasifica, S3 guarda el historial y SNS avisa.';
+  const motor = s.lastEngine || null;
+  const estado = motor === 'bedrock'
+    ? 'Corriendo en AWS (' + (s.model || 'Bedrock') + '): última interpretación con Bedrock, S3 guarda el historial y SNS avisa al que no está mirando.'
+    : motor === 'local-fallback'
+      ? 'Atención: la última interpretación cayó a las reglas locales porque Bedrock falló. El resto (S3, SNS) sigue en AWS.'
+      : motor === 'local'
+        ? 'Modo local sin AWS: las reglas de lib/parse.js clasifican el anuncio.'
+        : 'EcoVisual · hackatón AWS desde cero · Código Facilito · reto Impacto social';
+  pie.textContent = estado;
 }).catch(() => {});
 
 boot();

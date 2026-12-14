@@ -1,16 +1,25 @@
 'use strict';
+// Toda la configuración sale del entorno para que el mismo código corra en local y en AWS.
 const REGION = process.env.AWS_REGION || 'us-east-1';
 const BUCKET = process.env.AWS_S3_BUCKET || '';
 const BEDROCK_MODEL_ID = process.env.BEDROCK_MODEL_ID || '';
 const SNS_TOPIC_ARN = process.env.SNS_TOPIC_ARN || '';
 const TRANSCRIBE_LANGUAGE = process.env.TRANSCRIBE_LANGUAGE || 'es-US';
+const METRIC_NS = process.env.CLOUDWATCH_NS || 'EcoVisual';
+const WS_ENDPOINT = process.env.WS_ENDPOINT || '';
 
-// Con credenciales, bucket y modelo configurados, el proyecto usa AWS.
-// Sin ellas, cae a las reglas locales y la demo sigue funcionando.
+// Una tabla por cosa, con nombre claro.
+const TABLES = {
+  establecimientos: process.env.TABLA_ESTABLECIMIENTOS || '',
+  usuarios: process.env.TABLA_USUARIOS || '',
+  anuncios: process.env.TABLA_ANUNCIOS || '',
+  confirmaciones: process.env.TABLA_CONFIRMACIONES || '',
+  conexiones: process.env.TABLA_CONEXIONES || '',
+};
+
+// El motor AWS se enciende cuando hay bucket y modelo: sin eso no hay Bedrock ni historial.
 function awsEnabled() {
-  // Las credenciales pueden venir del entorno o del rol de la instancia,
-  // así que acá solo se mira que haya bucket y modelo configurados.
   return !!(BUCKET && BEDROCK_MODEL_ID);
 }
 
-module.exports = { REGION, BUCKET, BEDROCK_MODEL_ID, SNS_TOPIC_ARN, TRANSCRIBE_LANGUAGE, awsEnabled };
+module.exports = { REGION, BUCKET, BEDROCK_MODEL_ID, SNS_TOPIC_ARN, TRANSCRIBE_LANGUAGE, METRIC_NS, WS_ENDPOINT, TABLES, awsEnabled };

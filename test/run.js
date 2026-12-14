@@ -97,9 +97,13 @@ async function run() {
   await escuchar(julio, 'julio');
   await sleep(600);
 
-  const r = await fetch(base + '/api/announce', {
+  const pend = await fetch(base + '/api/announce', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: 'Atención pasajeros del vuelo LA2045 con destino Cusco: el vuelo cambia de puerta 12 a puerta 18.' }),
+  }).then((x) => x.json());
+  const r = await fetch(base + '/api/validate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ annId: pend.announcement.id }),
   }).then((x) => x.json());
 
   await sleep(600);
@@ -110,6 +114,66 @@ async function run() {
     console.log('  ok  solo la persona del vuelo LA2045 recibe el aviso'); pasadas++;
   } catch (e) {
     console.log('  MAL entrega filtrada -> ' + e.message); falladas++;
+  }
+
+  // Sin la validación del operador no sale nada a nadie.
+  const antes = { rosa: recibidos.rosa };
+  const sinValidar = await fetch(base + '/api/announce', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: 'El vuelo LA2045 cambia de puerta 18 a puerta 20.' }),
+  }).then((x) => x.json());
+  await sleep(400);
+  try {
+    assert.ok(sinValidar.pendiente, 'el anuncio no quedó pendiente');
+    assert.strictEqual(recibidos.rosa, antes.rosa, 'salió un aviso sin validación del operador');
+    console.log('  ok  sin validación del operador no se entrega nada'); pasadas++;
+  } catch (e) {
+    console.log('  MAL validación previa -> ' + e.message); falladas++;
+  }
+
+  // Un anuncio de un establecimiento no debe llegar a quien está en otro.
+  const enClinica = (await reg({ name: 'Ana', kind: 'vuelo', ref: 'LA2045', estId: 'clinica-san-pablo' })).user;
+  const recibidos2 = { ana: 0 };
+  const res2 = await fetch(base + '/api/stream?key=' + encodeURIComponent('vuelo:LA2045:Ana'));
+  const reader2 = res2.body.getReader();
+  (async () => {
+    const dec = new TextDecoder();
+    while (true) {
+      const { value, done } = await reader2.read();
+      if (done) break;
+      if (dec.decode(value).includes('"kind":"alert"')) recibidos2.ana++;
+    }
+  })();
+  await sleep(500);
+  const p2 = await fetch(base + '/api/announce', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ estId: 'aero-jorge-chavez', text: 'El vuelo LA2045 cambia de puerta 12 a puerta 18.' }),
+  }).then((x) => x.json());
+  const r2 = await fetch(base + '/api/validate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ annId: p2.announcement.id }),
+  }).then((x) => x.json());
+  await sleep(500);
+  try {
+    assert.ok(enClinica, 'no se registró la persona de la clínica');
+    assert.strictEqual(recibidos2.ana, 0, 'la persona de la clínica recibió un anuncio del aeropuerto');
+    console.log('  ok  el anuncio se queda en su establecimiento'); pasadas++;
+  } catch (e) {
+    console.log('  MAL aislamiento por establecimiento -> ' + e.message); falladas++;
+  }
+
+  // Confirmación: la persona responde y queda registrada para el panel.
+  const conf = await fetch(base + '/api/confirm', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ annId: r2.announcement.id, userId: rosa.id, name: 'Rosa', action: 'entendido' }),
+  }).then((x) => x.json());
+  try {
+    assert.strictEqual(conf.confirmation.action, 'entendido');
+    const lista = await fetch(base + '/api/confirmations?estId=aero-jorge-chavez').then((x) => x.json());
+    assert.ok(lista.confirmations.length >= 1, 'el panel no ve la confirmación');
+    console.log('  ok  la respuesta de la persona llega al panel'); pasadas++;
+  } catch (e) {
+    console.log('  MAL confirmación -> ' + e.message); falladas++;
   }
 
   server.kill();
