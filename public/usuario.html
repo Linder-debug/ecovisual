@@ -55,6 +55,11 @@ const params = new URLSearchParams(location.search);
 const ruta = location.pathname.match(/^\/e\/([a-z0-9-]+)/);
 const estDeQR = params.get('est') || (ruta ? ruta[1] : null);
 
+function esc(v){
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 const KEY = (u) => (u.kind + ':' + String(u.ref||'').toUpperCase().replace(/\s+/g,'') + ':' + (u.name||'')).toLowerCase();
 
 async function cargarLugar(){
@@ -63,7 +68,7 @@ async function cargarLugar(){
     const est = (d.establishments || []).find((e) => e.id === (estDeQR || (user && user.estId)));
     if (est) {
       $('#lugar').style.display = 'block';
-      $('#lugar').innerHTML = 'Estás en <b>' + est.name + '</b> · te uniste con el código QR del lugar';
+      $('#lugar').innerHTML = 'Estás en <b>' + esc(est.name) + '</b> · te uniste con el código QR del lugar';
     }
   } catch (e) { /* sin conexión */ }
 }
@@ -84,7 +89,7 @@ $('#reg').addEventListener('click', async () => {
 
 function start(){
   $('#formCard').style.display = 'none';
-  $('#status').innerHTML = 'Escuchando · <b>' + user.name + '</b> · ' + user.kind + ' ' + user.ref + ' <span class="badge ok">en línea</span>';
+  $('#status').innerHTML = 'Escuchando · <b>' + esc(user.name) + '</b> · ' + esc(user.kind) + ' ' + esc(user.ref) + ' <span class="badge ok">en línea</span>';
   conectar();
   cargarHistorial();
   // Respaldo: si el WebSocket no conecta, la pantalla consulta cada 4 segundos.
@@ -114,7 +119,7 @@ async function cargarHistorial(){
     if (!lista.length) return;
     $('#historial').style.display = 'block';
     $('#histLista').innerHTML = lista.map((a) =>
-      '<div class="item"><b>' + a.summary + '</b><br><span class="muted">' + new Date(a.ts).toLocaleString('es-PE') + '</span></div>').join('');
+      '<div class="item"><b>' + esc(a.summary) + '</b><br><span class="muted">' + new Date(a.ts).toLocaleString('es-PE') + '</span></div>').join('');
   } catch (e) { /* sin historial */ }
 }
 
@@ -132,8 +137,8 @@ function show(a){
   const div = document.createElement('div');
   div.className = 'alert';
   div.id = 'al-' + a.id;
-  div.innerHTML = '<div class="big">' + a.summary + '</div>' +
-    (a.action ? '<div class="act">' + a.action + '</div>' : '') +
+  div.innerHTML = '<div class="big">' + esc(a.summary) + '</div>' +
+    (a.action ? '<div class="act">' + esc(a.action) + '</div>' : '') +
     '<div class="row">' +
       '<button class="primary" data-conf="entendido">Entendido</button>' +
       '<button class="ghost" data-conf="ayuda">Necesito ayuda</button>' +
@@ -143,6 +148,9 @@ function show(a){
     b.addEventListener('click', () => confirmar(a.id, b.getAttribute('data-conf')));
   });
   $('#alerts').prepend(div);
+  // Recepción confirmada por el navegador: es el quinto contador.
+  fetch(api('/receipt'), { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ annId: a.id, userId: user.id, name: user.name, estId: user.estId }) }).catch(() => {});
   if (navigator.vibrate) navigator.vibrate([200,100,200]);
 }
 

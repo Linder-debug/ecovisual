@@ -183,7 +183,8 @@ async function interpretar(body) {
     raw: text,
     audioKey,
     latencyMs,
-    iaCalls: parsed.bedrockCalls || 0,
+    iaAttempts: parsed.bedrockCalls || 0,
+    iaInferences: parsed.bedrockInferences || 0,
     translateCalls: 0,
     delivered: [],
   }, parsed);
@@ -209,7 +210,7 @@ async function validar(body) {
   const ann = state.pendientes[idx];
   if (body.summary) ann.summary = String(body.summary).slice(0, 200);
   if (body.action) ann.action = String(body.action).slice(0, 200);
-  if (body.ref) ann.ref = String(body.ref).toUpperCase().slice(0, 40);
+  if (body.ref) ann.ref = String(body.ref).toUpperCase().replace(/\s+/g, '').slice(0, 40);
   ann.estado = 'enviado';
 
   // Consulta directa por vuelo en DynamoDB (paginada). Si no responde, se usa la memoria.
@@ -232,6 +233,7 @@ async function validar(body) {
     afectados = state.users.filter((u) => (u.estId || EST_DEFAULT) === ann.estId && isRelevant(u, ann));
   }
   ann.fuenteConsulta = fuente;
+  ann.recipientsFound = afectados.length;
   const idiomas = [...new Set(afectados.map((u) => u.lang || 'es'))].filter((l) => l !== 'es');
   ann.translateCalls = await traducirPara(ann, idiomas);
   ann.delivered = [];
@@ -355,7 +357,11 @@ function resumenLocal(estId) {
   return {
     anuncios: anns.length,
     entregas,
-    interpretaciones: anns.length,
+    intentosIA: anns.reduce((n, a) => n + (a.iaAttempts || 0), 0),
+    interpretaciones: anns.reduce((n, a) => n + (a.iaInferences || 0), 0),
+    destinatarios: anns.reduce((n, a) => n + (a.recipientsFound || 0), 0),
+    envios: entregas,
+    recepciones: (state.recibos || []).length,
     traducciones: anns.reduce((n, a) => n + (a.translateCalls || 0), 0),
     latenciaMs: lat,
     confirmaciones: state.confirmations.filter((c) => c.estId === estId).length,
@@ -492,6 +498,21 @@ const server = http.createServer(async (req, res) => {
     }
     push('op:' + conf.estId, { kind: 'confirmation', confirmation: conf });
     return json(res, 200, { confirmation: conf });
+  }
+
+  // Recepcion confirmada por el navegador (quinto contador).
+  if (p === '/api/receipt' && req.method === 'POST') {
+    const b = await readBody(req);
+    state.recibos = state.recibos || [];
+    state.recibos.unshift({ annId: b.annId || '', userId: b.userId || '', name: b.name || '', ts: new Date().toISOString() });
+    state.recibos = state.recibos.slice(0, 500);
+    saveState();
+    if (config.TABLES.anuncios) {
+      dynamo.put(config.TABLES.anuncios, 'EST#' + (b.estId || EST_DEFAULT), 'RECIBO#' + (b.annId || '') + '#' + (b.userId || 'anon'), {
+        anuncio: b.annId || '', persona: b.name || '', ts: new Date().toISOString(),
+      }).catch((e) => console.error('DynamoDB recibo:', e.message));
+    }
+    return json(res, 200, { ok: true });
   }
 
   if (p === '/api/confirmations' && req.method === 'GET') {

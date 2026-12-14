@@ -9,8 +9,10 @@ const { rawRequest } = require('./http');
 const { REGION, BEDROCK_MODEL_ID } = require('./config');
 
 // Contador real de llamadas a Bedrock: es el dato que se muestra en pantalla.
-let llamadas = 0;
-function llamadasHechas() { return llamadas; }
+let intentos = 0;      // invocaciones intentadas, aunque fallen
+let inferencias = 0;   // respuestas válidas del modelo
+function llamadasHechas() { return intentos; }
+function inferenciasHechas() { return inferencias; }
 
 const SYSTEM = [
   'Eres el cerebro de EcoVisual. Recibes la transcripción de un anuncio de un lugar',
@@ -45,14 +47,16 @@ async function classifyWithBedrock(transcript) {
     body,
   }, creds);
 
-  llamadas++;
+  intentos++;
   const res = await rawRequest({ host: 'bedrock-runtime.' + REGION + '.amazonaws.com', path: '/model/' + modeloCrudo + '/converse', method: 'POST', headers: req.headers, body });
   if (res.status < 200 || res.status >= 300) throw new Error('Bedrock ' + res.status + ' ' + res.text.slice(0, 400));
   const data = JSON.parse(res.text);
   const out = ((data.output && data.output.message && data.output.message.content) || [])
     .map((c) => c.text || '').join('').trim();
   const json = out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1);
-  return limpiar(JSON.parse(json));
+  const limpio = limpiar(JSON.parse(json));
+  inferencias++;
+  return limpio;
 }
 
 // El modelo a veces escribe "embaracaque". La tarjeta la lee una persona sorda:
@@ -73,4 +77,4 @@ function limpiar(obj) {
   return obj;
 }
 
-module.exports = { classifyWithBedrock, llamadasHechas };
+module.exports = { classifyWithBedrock, llamadasHechas, inferenciasHechas };

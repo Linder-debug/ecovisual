@@ -87,7 +87,7 @@ async function entregar(ann, afectados) {
         summary: (t && t.summary) || ann.summary,
         action: (t && t.action) || ann.action,
         ref: ann.ref, type: ann.type, lang,
-        iaCalls: ann.iaCalls || 0, deliveries: afectados.length,
+        iaCalls: ann.iaInferences || 0, deliveries: ann.delivered.length,
       },
     };
     if (!T || !config.WS_ENDPOINT) continue;
@@ -135,9 +135,15 @@ async function interpretar(body) {
 
   if (!text && body.audioBase64 && awsEnabled()) {
     const buf = Buffer.from(body.audioBase64, 'base64');
-    audioKey = 'anuncios/' + Date.now() + '.wav';
-    const uri = await s3.putObject(audioKey, buf, 'audio/wav');
-    text = await transcribeS3Object(uri, 'ecovisual-' + Date.now());
+    // El navegador manda webm/opus; también se acepta ogg y wav. Transcribe necesita
+    // el formato correcto en el job, si no, falla con "media format".
+    const mime = String(body.audioMime || 'audio/webm').toLowerCase();
+    const formato = mime.indexOf('webm') >= 0 ? 'webm'
+      : (mime.indexOf('ogg') >= 0 ? 'ogg'
+        : (mime.indexOf('mp4') >= 0 || mime.indexOf('m4a') >= 0 ? 'mp4' : 'wav'));
+    audioKey = 'anuncios/' + Date.now() + '.' + formato;
+    const uri = await s3.putObject(audioKey, buf, mime);
+    text = await transcribeS3Object(uri, 'ecovisual-' + Date.now(), formato);
   }
   if (!text.trim()) throw new Error('anuncio vacío');
 
@@ -147,7 +153,12 @@ async function interpretar(body) {
 
   const ann = Object.assign({
     id: crypto.randomUUID(), estId, ts: new Date().toISOString(),
-    raw: text, audioKey, latencyMs, iaCalls: parsed.bedrockCalls || 0, translateCalls: 0, estado: 'pendiente',
+    raw: text, audioKey, latencyMs, translateCalls: 0, estado: 'pendiente',
+    iaAttempts: parsed.bedrockCalls || 0,
+    iaInferences: parsed.bedrockInferences || 0,
+    recipientsFound: 0,
+    sendsAccepted: 0,
+    receiptsConfirmed: 0,
   }, parsed);
 
   // Todos los de ese lugar; la relevancia decide a quién llegaría.
@@ -164,18 +175,17 @@ async function interpretar(body) {
       fuente = 'dynamodb REF#' + estId + '#' + ann.ref + ' (' + filas.length + ' leidos, paginado)';
     }
   } catch (e) { console.error('DynamoDB por vuelo:', e.message); }
-  if (!afectados.length) {
-    const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
-    afectados = usuarios.filter((u) => isRelevant(u, ann));
-  }
+  // Si el índice existe y no hay coincidencias, no hay destinatarios: NO se cae a
+  // los 200 del establecimiento (eso sería entregar de más).
   ann.fuenteConsulta = fuente;
+  ann.recipientsFound = afectados.length;
   ann.afectados = afectados.length;
 
   // Queda guardado como pendiente: todavía no sale nada a nadie.
   try {
     await dynamo.put(config.TABLES.anuncios, 'EST#' + estId, 'ANN#' + ann.ts + '#' + ann.id, {
       summary: ann.summary, action: ann.action || '', ref: ann.ref || '', tipo: ann.type,
-      raw: text, ts: ann.ts, estado: 'pendiente', entregas: 0, interpretaciones: ann.iaCalls,
+      raw: text, ts: ann.ts, estado: 'pendiente', entregas: 0, interpretaciones: ann.iaInferences, intentosIA: ann.iaAttempts,
       latenciaMs: latencyMs, confidence: ann.confidence || '',
     });
   } catch (e) { console.error('DynamoDB pendiente:', e.message); }
@@ -203,7 +213,9 @@ async function validar(body) {
     ref: String(body.ref || fila.ref || '').toUpperCase().slice(0, 40),
     type: fila.tipo || 'otro',
     latencyMs: fila.latenciaMs || 0,
-    iaCalls: fila.interpretaciones || 0,
+    iaAttempts: fila.intentosIA || 0,
+    iaInferences: fila.interpretaciones || 0,
+    recipientsFound: fila.destinatarios || 0,
     estado: 'enviado',
   };
 
@@ -220,11 +232,10 @@ async function validar(body) {
       fuente = 'dynamodb REF#' + estId + '#' + ann.ref + ' (' + filas.length + ' leidos, paginado)';
     }
   } catch (e) { console.error('DynamoDB por vuelo:', e.message); }
-  if (!afectados.length) {
-    const usuarios = await dynamo.query(config.TABLES.usuarios, 'EST#' + estId, 'USER#', 200);
-    afectados = usuarios.filter((u) => isRelevant(u, ann));
-  }
+  // Si el índice existe y no hay coincidencias, no hay destinatarios: NO se cae a
+  // los 200 del establecimiento (eso sería entregar de más).
   ann.fuenteConsulta = fuente;
+  ann.recipientsFound = afectados.length;
   const idiomas = [...new Set(afectados.map((u) => u.lang || 'es'))].filter((l) => l !== 'es');
   ann.translateCalls = await traducirPara(ann, idiomas);
 
@@ -244,7 +255,9 @@ async function validar(body) {
   try {
     await dynamo.put(config.TABLES.anuncios, 'EST#' + estId, 'ANN#' + ann.ts + '#' + ann.id, {
       summary: ann.summary, action: ann.action || '', ref: ann.ref || '', tipo: ann.type,
-      entregas: ann.delivered.length, interpretaciones: ann.iaCalls, latenciaMs: ann.latencyMs, ts: ann.ts,
+      entregas: ann.delivered.length, interpretaciones: ann.iaInferences,
+      intentosIA: ann.iaAttempts, destinatarios: ann.recipientsFound, envios: ann.delivered.length,
+      latenciaMs: ann.latencyMs, ts: ann.ts,
       raw: ann.raw || '', estado: 'enviado', confidence: 'validado',
     });
   } catch (e) { console.error('DynamoDB anuncio:', e.message); }
@@ -254,7 +267,9 @@ async function validar(body) {
     await cloudwatch.putMetrics([
       { nombre: 'AnunciosProcesados', valor: 1, unidad: 'Count', dimensiones: dims },
       { nombre: 'Entregas', valor: ann.delivered.length, unidad: 'Count', dimensiones: dims },
-      { nombre: 'InterpretacionesIA', valor: ann.iaCalls, unidad: 'Count', dimensiones: dims },
+      { nombre: 'InterpretacionesIA', valor: ann.iaInferences, unidad: 'Count', dimensiones: dims },
+      { nombre: 'IntentosIA', valor: ann.iaAttempts, unidad: 'Count', dimensiones: dims },
+      { nombre: 'Destinatarios', valor: ann.recipientsFound, unidad: 'Count', dimensiones: dims },
       { nombre: 'LatenciaInterpretacion', valor: ann.latencyMs || 0, unidad: 'Milliseconds', dimensiones: dims },
       { nombre: 'Validaciones', valor: 1, unidad: 'Count', dimensiones: dims },
     ]);
@@ -269,14 +284,16 @@ async function validar(body) {
       await postToConnection(c.sk.replace('CONN#', ''), {
         kind: 'announcement',
         announcement: { id: ann.id, ts: ann.ts, summary: ann.summary, action: ann.action, ref: ann.ref,
-          deliveries: ann.delivered.length, iaCalls: ann.iaCalls, latencyMs: ann.latencyMs, translateCalls: ann.translateCalls },
+          deliveries: ann.delivered.length, iaCalls: ann.iaInferences, latencyMs: ann.latencyMs, translateCalls: ann.translateCalls },
       }).catch(() => {});
     }
   }
 
   console.log(JSON.stringify({
-    evt: 'validado', estId, id: ann.id, afectados: afectados.length,
-    entregados: ann.delivered.length, traducciones: ann.translateCalls,
+    evt: 'validado', estId, id: ann.id,
+    intentosIA: ann.iaAttempts, inferenciasIA: ann.iaInferences,
+    destinatarios: ann.recipientsFound, enviosAceptados: ann.delivered.length,
+    traducciones: ann.translateCalls,
   }));
 
   return { announcement: ann, deliveredTo: ann.delivered.length };
@@ -374,17 +391,22 @@ async function http(event) {
 
   if (ruta === '/confirm' && metodo === 'POST') {
     const b = cuerpo(event);
+    const ayuda = b.action === 'ayuda';
     const conf = {
       id: crypto.randomUUID(),
       estId: b.estId || EST_DEFAULT,
       annId: b.annId || null,
       userId: b.userId || null,
       userName: String(b.name || 'Anónimo').slice(0, 60),
-      action: b.action === 'ayuda' ? 'ayuda' : 'entendido',
+      action: ayuda ? 'ayuda' : 'entendido',
+      estado: ayuda ? 'abierta' : 'cerrada',
+      respuesta: ayuda ? '' : 'El pasajero confirmó que entendió.',
+      cerradaTs: ayuda ? null : new Date().toISOString(),
       ts: new Date().toISOString(),
     };
     await dynamo.put(config.TABLES.confirmaciones, 'EST#' + conf.estId, 'CONF#' + conf.ts + '#' + conf.id, {
       accion: conf.action, persona: conf.userName, anuncio: conf.annId || '', ts: conf.ts,
+      estado: conf.estado, respuesta: conf.respuesta, cerradaTs: conf.cerradaTs || '', userId: conf.userId || '',
     });
     const T = config.TABLES.conexiones;
     if (T && config.WS_ENDPOINT) {
@@ -395,6 +417,64 @@ async function http(event) {
     }
     console.log(JSON.stringify({ evt: 'confirmacion', estId: conf.estId, accion: conf.action }));
     return respuesta(200, { confirmation: conf });
+  }
+
+  // El operador atiende la solicitud: acepta, responde y cierra con evidencia.
+  if (ruta === '/respond' && metodo === 'POST') {
+    const b = cuerpo(event);
+    const estId = b.estId || EST_DEFAULT;
+    const filas = await dynamo.query(config.TABLES.confirmaciones, 'EST#' + estId, 'CONF#', 50);
+    const fila = filas.find((f) => (f.sk || '').endsWith('#' + b.confId));
+    if (!fila) return respuesta(404, { error: 'esa solicitud no existe' });
+    const ahora = new Date().toISOString();
+    const conf = Object.assign({}, fila, { id: b.confId });
+    if (b.respuesta) conf.respuesta = String(b.respuesta).slice(0, 300);
+    if (b.accion === 'aceptar') { conf.estado = 'atendiendo'; conf.atendidaTs = ahora; }
+    if (b.accion === 'responder') conf.estado = conf.estado === 'cerrada' ? 'cerrada' : 'atendiendo';
+    if (b.accion === 'cerrar') {
+      conf.estado = 'cerrada';
+      conf.cerradaTs = ahora;
+      conf.atendidaPor = String(b.operador || 'operador').slice(0, 60);
+    }
+    await dynamo.put(config.TABLES.confirmaciones, 'EST#' + estId, fila.sk, {
+      accion: conf.accion || conf.action, persona: conf.persona || conf.userName,
+      anuncio: conf.anuncio || '', ts: fila.ts, estado: conf.estado,
+      respuesta: conf.respuesta || '', cerradaTs: conf.cerradaTs || '', userId: conf.userId || '',
+    });
+    // El pasajero ve la respuesta del establecimiento en su pantalla.
+    const T = config.TABLES.conexiones;
+    if (T && config.WS_ENDPOINT && (conf.userId || conf.persona)) {
+      const clave = String(b.userKey || '').toLowerCase();
+      const conexiones = clave ? await dynamo.query(T, clave, 'CONN#', 10).catch(() => []) : [];
+      for (const c of conexiones) {
+        await postToConnection(c.sk.replace('CONN#', ''), {
+          kind: 'respuesta', confId: conf.id, estado: conf.estado, respuesta: conf.respuesta || '',
+        }).catch(() => {});
+      }
+    }
+    const ops = config.TABLES.conexiones && config.WS_ENDPOINT
+      ? await dynamo.query(config.TABLES.conexiones, 'OP#' + estId, 'CONN#', 10).catch(() => []) : [];
+    for (const c of ops) {
+      await postToConnection(c.sk.replace('CONN#', ''), { kind: 'confirmation', confirmation: conf }).catch(() => {});
+    }
+    console.log(JSON.stringify({ evt: 'respuesta_operador', estId, confId: conf.id, accion: b.accion, estado: conf.estado }));
+    return respuesta(200, { confirmation: conf });
+  }
+
+  // El navegador confirma que la tarjeta llegó: recepciones confirmadas.
+  if (ruta === '/receipt' && metodo === 'POST') {
+    const b = cuerpo(event);
+    const estId = b.estId || EST_DEFAULT;
+    try {
+      await dynamo.put(config.TABLES.anuncios, 'EST#' + estId, 'RECIBO#' + (b.annId || '') + '#' + (b.userId || b.key || 'anon'), {
+        anuncio: b.annId || '', persona: b.name || '', ts: new Date().toISOString(),
+      });
+      const dims = { Establecimiento: estId };
+      await cloudwatch.putMetrics([
+        { nombre: 'RecepcionesConfirmadas', valor: 1, unidad: 'Count', dimensiones: dims },
+      ]);
+    } catch (e) { console.error('receipt:', e.message); }
+    return respuesta(200, { ok: true });
   }
 
   if (ruta === '/confirmations' && metodo === 'GET') {
@@ -411,7 +491,7 @@ async function http(event) {
     return respuesta(200, {
       announcements: filas.map((f) => ({
         id: (f.sk || '').split('#').pop(), ts: f.ts, summary: f.summary, ref: f.ref,
-        deliveries: f.entregas, iaCalls: f.interpretaciones || 1, latencyMs: f.latenciaMs,
+        deliveries: f.entregas, iaCalls: f.interpretaciones || 0, latencyMs: f.latenciaMs,
       })),
     });
   }
@@ -435,13 +515,18 @@ async function http(event) {
   if (ruta === '/metrics' && metodo === 'GET') {
     const estId = q.estId || EST_DEFAULT;
     const anns = await dynamo.query(config.TABLES.anuncios, 'EST#' + estId, 'ANN#', 100);
+    const recibos = await dynamo.query(config.TABLES.anuncios, 'EST#' + estId, 'RECIBO#', 200).catch(() => []);
     const confs = await dynamo.query(config.TABLES.confirmaciones, 'EST#' + estId, 'CONF#', 100);
     const salida = {
       estId,
       local: {
         anuncios: anns.length,
         entregas: anns.reduce((n, a) => n + (a.entregas || 0), 0),
-        interpretaciones: anns.length,
+        intentosIA: anns.reduce((n, a) => n + (a.intentosIA || 0), 0),
+        interpretaciones: anns.reduce((n, a) => n + (a.interpretaciones || 0), 0),
+        destinatarios: anns.reduce((n, a) => n + (a.destinatarios || 0), 0),
+        envios: anns.reduce((n, a) => n + (a.envios || 0), 0),
+        recepciones: recibos.length,
         latenciaMs: anns.length ? Math.round(anns.reduce((n, a) => n + (a.latenciaMs || 0), 0) / anns.length) : 0,
         confirmaciones: confs.length,
       },
