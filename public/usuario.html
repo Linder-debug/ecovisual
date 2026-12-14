@@ -209,7 +209,7 @@ async function confirmar(annId, action){
 
 let saved = null;
 try { saved = localStorage.getItem('ev_user'); } catch (e) { saved = null; }
-if (saved) { try { user = JSON.parse(saved); cargarLugar(); start(); } catch(e){} } else { cargarLugar(); }
+if (saved && params.get('demo') !== '1') { try { user = JSON.parse(saved); cargarLugar(); start(); } catch(e){} } else { cargarLugar(); }
 
 // modo demo: ?demo=1 registra a Rosa (vuelo LA2045) y pide un anuncio de ejemplo.
 if (params.get('demo') === '1') {

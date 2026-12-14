@@ -644,7 +644,15 @@ const server = http.createServer(async (req, res) => {
     // Clave única de recepción: la misma persona no cuenta dos veces el mismo anuncio,
     // aunque su pantalla avise varias veces.
     const claveRecibo = String(b.annId || '') + '|' + String(b.userId || b.key || b.name || '');
-    const yaEstaba = state.recibos.some((r) => (String(r.annId || '') + '|' + String(r.userId || '')) === claveRecibo);
+    const nombreRecibo = String(b.name || '').trim().toLowerCase();
+    // Cuenta una sola vez por persona y anuncio, aunque su pantalla avise desde dos
+    // sesiones o con dos identificadores distintos: la persona es la misma.
+    const yaEstaba = state.recibos.some((r) => {
+      if ((String(r.annId || '') + '|' + String(r.userId || '')) === claveRecibo) return true;
+      return !!nombreRecibo
+        && String(r.annId || '') === String(b.annId || '')
+        && String(r.name || '').trim().toLowerCase() === nombreRecibo;
+    });
     if (!yaEstaba) {
       state.recibos.unshift({ annId: b.annId || '', userId: b.userId || b.key || b.name || '', name: b.name || '', ts: new Date().toISOString() });
       state.recibos = state.recibos.slice(0, 500);
