@@ -465,6 +465,7 @@ function resumenLocal(estId) {
   const anunciosDelLugar = new Set(anns.map((a) => a.id));
   const recibosDelLugar = (state.recibos || []).filter((r) => anunciosDelLugar.has(r.annId));
   const recepciones = new Set(recibosDelLugar.map((r) => String(r.annId) + '|' + String(r.userId))).size;
+  const recepcionesAnuncios = new Set(recibosDelLugar.map((r) => String(r.annId))).size;
   const confsDelLugar = state.confirmations.filter((c) => c.estId === estId);
   const confirmaciones = new Set(confsDelLugar.filter((c) => c.action === 'entendido').map((c) => String(c.annId) + '|' + String(c.userId || c.userName))).size;
   const asistencias = confsDelLugar.filter((c) => c.action === 'ayuda').length;
@@ -479,6 +480,7 @@ function resumenLocal(estId) {
     destinatarios: anns.reduce((n, a) => n + (a.recipientsFound || 0), 0),
     enviosWebSocket: entregas,
     recepciones,
+    recepcionesAnuncios,
     confirmaciones,
     asistencias,
     recepcionesConfirmadas: recepciones,

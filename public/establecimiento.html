@@ -296,8 +296,8 @@ async function cargarMetricas(){
   // Siete indicadores, cada uno con su propio número y su nombre exacto.
   let html = '<div class="item"><b>' + cu(l.anuncios, 'anuncio emitido', 'anuncios emitidos') + '</b> · ' + cu(l.interpretaciones, 'interpretación de IA', 'interpretaciones de IA') + ' · latencia media ' + l.latenciaMs + ' ms</div>' +
     '<div class="item">Personas conectadas: <b>' + l.personasConectadas + '</b> · Conexiones activas: <b>' + l.conexionesActivas + '</b></div>' +
-    '<div class="item">Destinatarios: <b>' + l.destinatarios + '</b> · Envíos: <b>' + l.enviosWebSocket + '</b></div>' +
-    '<div class="item">Recepciones: <b>' + l.recepciones + '</b> · Confirmaciones: <b>' + l.confirmaciones + '</b> · Asistencias: <b>' + l.asistencias + '</b></div>';
+    '<div class="item">Destinatarios: <b>' + l.destinatarios + '</b> · Envíos en vivo: <b>' + l.enviosWebSocket + '</b></div>' +
+    '<div class="item">Recepciones confirmadas: <b>' + l.recepciones + '</b> (en ' + cu(l.recepcionesAnuncios, 'anuncio', 'anuncios') + ') · Confirmaciones: <b>' + l.confirmaciones + '</b> · Asistencias: <b>' + l.asistencias + '</b></div>';
   if (d.cloudwatch) {
     html += '<div class="item">CloudWatch (3 h): ' + cu(d.cloudwatch.anuncios, 'anuncio', 'anuncios') + ' · ' +
       cu(d.cloudwatch.enviosWebSocket, 'envío por WebSocket', 'envíos por WebSocket') + ' · ' + cu(d.cloudwatch.recepcionesConfirmadas, 'recepción confirmada', 'recepciones confirmadas') + ' · ' + cu(d.cloudwatch.interpretaciones, 'interpretación', 'interpretaciones') + ' <span class="badge ok">leyendo de CloudWatch</span></div>';
