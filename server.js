@@ -24,12 +24,20 @@ const EST_SEED = [
   { id: EST_DEFAULT, name: 'Aeropuerto Jorge Chávez', tipo: 'aeropuerto' },
   { id: 'clinica-san-pablo', name: 'Clínica San Pablo', tipo: 'clinica' },
   { id: 'banco-tramites', name: 'Banco · módulo de trámites', tipo: 'oficina' },
+  // Lugar vacío y propio para el benchmark: así ningún pasajero de pruebas anterior
+  // se mezcla con los 50 clientes que se conectan a medir.
+  { id: 'bench-mixto', name: 'Sala de pruebas (benchmark)', tipo: 'pruebas' },
 ];
 
 let state = { establishments: [], users: [], announcements: [], confirmations: [], pendientes: [] };
 try {
   if (fs.existsSync(STATE_FILE)) state = Object.assign(state, JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')));
 } catch (e) { console.error('no pude leer state.json', e.message); }
+
+// Los lugares del código siempre existen, aunque el state.json guardado sea viejo.
+for (const est of EST_SEED) {
+  if (!state.establishments.some((e) => e.id === est.id)) state.establishments.push(est);
+}
 if (!state.establishments || !state.establishments.length) state.establishments = EST_SEED.slice();
 if (!state.confirmations) state.confirmations = [];
 if (!state.pendientes) state.pendientes = [];

@@ -1,0 +1,49 @@
+{
+  "fecha": "2026-12-14T01:28:28.034Z",
+  "base": "http://98.90.248.47:3000",
+  "establecimiento": "bench-mixto",
+  "transporte": "WebSocket",
+  "anuncio": {
+    "texto": "Atención pasajeros del vuelo LA2045 con destino Cusco: su puerta de embarque ha cambiado de la puerta 12 a la puerta 18.",
+    "ref": "LA2045",
+    "id": "a20bb3f9-91ff-45c8-8816-d6fef12b2a2f"
+  },
+  "inferencia": {
+    "motor": "bedrock",
+    "intentos": 1,
+    "inferencias": 1,
+    "latenciaMs": 700
+  },
+  "clientes": {
+    "registrados": 50,
+    "suscritos": 50,
+    "conectadosWebSocket": 0
+  },
+  "porVuelo": {
+    "LA2045": {
+      "esperados": 30,
+      "recibieron": 30
+    },
+    "LA2001": {
+      "esperados": 15,
+      "recibieron": 0
+    },
+    "LA3050": {
+      "esperados": 5,
+      "recibieron": 0
+    }
+  },
+  "esperados": 30,
+  "recibieron": 30,
+  "falsosPositivos": 0,
+  "duplicados": 0,
+  "conAnnIdCorrecto": 30,
+  "deliveredTo": 30,
+  "ventanaObservacionMs": 12000,
+  "latenciaEntregaMs": {
+    "min": 89,
+    "p50": 89,
+    "p95": 92,
+    "max": 92
+  }
+}
