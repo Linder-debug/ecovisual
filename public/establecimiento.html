@@ -80,6 +80,7 @@
     <div class="card">
       <h2 style="margin:0 0 6px;font-size:16px">10 · Monitoreo (CloudWatch)</h2>
       <p class="sub" style="margin:0 0 8px">Métricas publicadas en Amazon CloudWatch, últimas 3 horas.</p>
+      <div class="list" id="online" style="margin-bottom:10px"><div class="item">Conectados: —</div></div>
       <div class="list" id="metrics"><div class="item">Consultando…</div></div>
     </div>
   </div>
@@ -145,6 +146,7 @@ async function elegir(id){
   conectar();
   cargarHistorial();
   cargarConfirmaciones();
+  cargarConectados();
   cargarMetricas();
   pintarPipeline(0);
 }
@@ -265,6 +267,14 @@ async function atender(confId, accion){
   cargarMetricas();
 }
 
+async function cargarConectados(){
+  try {
+    const d = await fetch('/api/online?estId=' + encodeURIComponent(est.id)).then((r) => r.json());
+    $('#online').innerHTML = '<div class="item"><b>' + d.conectados + '</b> conectado(s) ahora' +
+      (d.personas && d.personas.length ? ': ' + d.personas.join(', ') : '') + '</div>';
+  } catch (e) { /* sin dato */ }
+}
+
 async function cargarMetricas(){
   const caja = $('#metrics');
   const d = await fetch('/api/metrics?estId=' + encodeURIComponent(est.id)).then((r) => r.json());
@@ -312,7 +322,7 @@ fetch('/api/status').then((r) => r.json()).then((s) => {
 }).catch(() => {});
 
 cargarLugares();
-setInterval(() => { if (est) { cargarConfirmaciones(); cargarMetricas(); cargarHistorial(); } }, 6000);
+setInterval(() => { if (est) { cargarConfirmaciones(); cargarConectados(); cargarMetricas(); cargarHistorial(); } }, 6000);
 </script>
 </body>
 </html>

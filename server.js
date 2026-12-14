@@ -530,6 +530,13 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { announcements: lista });
   }
 
+  // Quien esta conectado ahora mismo en cada establecimiento.
+  if (p === '/api/online' && req.method === 'GET') {
+    const estId = url.searchParams.get('estId') || EST_DEFAULT;
+    const conectados = state.users.filter((u) => (u.estId || EST_DEFAULT) === estId && clients.has(userKey(u)));
+    return json(res, 200, { estId, conectados: conectados.length, personas: conectados.map((u) => u.name) });
+  }
+
   if (p === '/api/history' && req.method === 'GET') {
     const estId = url.searchParams.get('estId');
     const lista = estId ? state.announcements.filter((a) => a.estId === estId) : state.announcements;

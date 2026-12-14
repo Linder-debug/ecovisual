@@ -32,6 +32,10 @@
     <p class="foot">Solo te va a llegar lo que coincida con tu referencia. Nada más.</p>
   </div>
   <div id="alerts"></div>
+  <div class="card" id="historial" style="display:none;margin-top:18px">
+    <h2 style="margin:0 0 8px;font-size:16px">Mi historial</h2>
+    <div class="list" id="histLista"></div>
+  </div>
   <div class="empty" id="idle">Todavía no hay avisos para ti.</div>
 </main>
 <script>
@@ -78,6 +82,7 @@ function start(){
   $('#formCard').style.display = 'none';
   $('#status').innerHTML = 'Escuchando · <b>' + user.name + '</b> · ' + user.kind + ' ' + user.ref + ' <span class="badge ok">en línea</span>';
   conectar();
+  cargarHistorial();
   // Respaldo: si el WebSocket no conecta, la pantalla consulta cada 4 segundos.
   if (timerPoll) clearInterval(timerPoll);
   timerPoll = setInterval(consultar, 4000);
@@ -95,6 +100,18 @@ function conectar(){
     };
     ws.onclose = () => { setTimeout(() => { if (user) conectar(); }, 3000); };
   } catch (e) { /* queda el sondeo */ }
+}
+
+async function cargarHistorial(){
+  if (!user) return;
+  try {
+    const d = await fetch(api('/alerts?key=' + encodeURIComponent(KEY(user)) + '&estId=' + encodeURIComponent(user.estId || '') + '&since=' + encodeURIComponent('2000-01-01T00:00:00.000Z'))).then((r) => r.json());
+    const lista = d.announcements || [];
+    if (!lista.length) return;
+    $('#historial').style.display = 'block';
+    $('#histLista').innerHTML = lista.map((a) =>
+      '<div class="item"><b>' + a.summary + '</b><br><span class="muted">' + new Date(a.ts).toLocaleString('es-PE') + '</span></div>').join('');
+  } catch (e) { /* sin historial */ }
 }
 
 async function consultar(){
