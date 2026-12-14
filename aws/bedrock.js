@@ -8,6 +8,10 @@ const { getCredentials } = require('./creds');
 const { rawRequest } = require('./http');
 const { REGION, BEDROCK_MODEL_ID } = require('./config');
 
+// Contador real de llamadas a Bedrock: es el dato que se muestra en pantalla.
+let llamadas = 0;
+function llamadasHechas() { return llamadas; }
+
 const SYSTEM = [
   'Eres el cerebro de EcoVisual. Recibes la transcripción de un anuncio de un lugar',
   '(aeropuerto, clínica, oficina) y devuelves SOLO un JSON con esta forma:',
@@ -41,6 +45,7 @@ async function classifyWithBedrock(transcript) {
     body,
   }, creds);
 
+  llamadas++;
   const res = await rawRequest({ host: 'bedrock-runtime.' + REGION + '.amazonaws.com', path: '/model/' + modeloCrudo + '/converse', method: 'POST', headers: req.headers, body });
   if (res.status < 200 || res.status >= 300) throw new Error('Bedrock ' + res.status + ' ' + res.text.slice(0, 400));
   const data = JSON.parse(res.text);
@@ -68,4 +73,4 @@ function limpiar(obj) {
   return obj;
 }
 
-module.exports = { classifyWithBedrock };
+module.exports = { classifyWithBedrock, llamadasHechas };

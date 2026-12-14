@@ -147,8 +147,8 @@ async function interpretar(){
   pendiente = d.announcement;
   $('#vSummary').textContent = 'Se entendió: "' + d.announcement.summary + '" · afectaría a ' + d.afectados + ' persona(s).';
   $('#validarBox').style.display = 'block';
-  $('#ia').textContent = '1 interpretación de IA · ' +
-    (d.announcement.confidence === 'bedrock' ? 'Bedrock' : (d.announcement.confidence === 'local-fallback' ? 'reglas locales (Bedrock falló)' : 'reglas locales')) +
+  $('#ia').textContent = 'Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) +
+    ' · ' + (d.announcement.confidence === 'bedrock' ? 'respondió Bedrock' : (d.announcement.confidence === 'local-fallback' ? 'Bedrock falló, respondieron las reglas locales' : 'modo local sin AWS')) +
     ' · ' + d.announcement.latencyMs + ' ms';
 }
 
@@ -161,7 +161,7 @@ async function validar(){
   emitted++;
   ultimoServidor = d.deliveredTo;
   actualizarContador();
-  $('#ia').textContent = '1 interpretación de IA · ' + d.deliveredTo + ' entrega(s) · validado por el operador';
+  $('#ia').textContent = 'Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) + ' · entregas medidas por el servidor: ' + d.deliveredTo + ' · validado por el operador';
   $('#validarBox').style.display = 'none';
   pendiente = null;
 }

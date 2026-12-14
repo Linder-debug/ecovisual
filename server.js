@@ -183,7 +183,7 @@ async function interpretar(body) {
     raw: text,
     audioKey,
     latencyMs,
-    iaCalls: 1,
+    iaCalls: parsed.bedrockCalls || 0,
     translateCalls: 0,
     delivered: [],
   }, parsed);
@@ -228,7 +228,7 @@ async function validar(body) {
         action: (t && t.action) || ann.action,
         ref: ann.ref, type: ann.type, fields: ann.fields,
         lang,
-        iaCalls: 1,
+        iaCalls: ann.iaCalls || 0,
         deliveries: afectados.length,
       },
     };
@@ -269,7 +269,7 @@ async function validar(body) {
     announcement: {
       id: ann.id, ts: ann.ts, summary: ann.summary, action: ann.action,
       ref: ann.ref, type: ann.type, deliveries: afectados.length,
-      iaCalls: 1, latencyMs: ann.latencyMs || 0, translateCalls: ann.translateCalls,
+      iaCalls: ann.iaCalls || 0, latencyMs: ann.latencyMs || 0, translateCalls: ann.translateCalls,
     },
   });
   return ann;
