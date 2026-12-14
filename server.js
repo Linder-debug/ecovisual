@@ -457,6 +457,19 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, salida);
   }
 
+  // Lo que el servidor dice que recibio cada persona: el contador de la demo sale de aqui.
+  if (p === '/api/alerts' && req.method === 'GET') {
+    const key = String(url.searchParams.get('key') || '').toLowerCase();
+    const desde = url.searchParams.get('since') || new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const estId = url.searchParams.get('estId') || EST_DEFAULT;
+    const user = state.users.find((u) => (u.estId || EST_DEFAULT) === estId && userKey(u) === key);
+    if (!user) return json(res, 200, { announcements: [] });
+    const lista = state.announcements
+      .filter((a) => a.estId === estId && a.ts > desde && isRelevant(user, a))
+      .map((a) => ({ id: a.id, ts: a.ts, summary: a.summary, action: a.action, ref: a.ref, type: a.type }));
+    return json(res, 200, { announcements: lista });
+  }
+
   if (p === '/api/history' && req.method === 'GET') {
     const estId = url.searchParams.get('estId');
     const lista = estId ? state.announcements.filter((a) => a.estId === estId) : state.announcements;
