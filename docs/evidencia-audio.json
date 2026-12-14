@@ -82,7 +82,7 @@
     "texto": "Atención, pasajeros del vuelo LA2045 con destino a Cusco. Su puerta de embarque ha cambiado de la puerta doce a la puerta dieciocho."
   },
   "paso3_contrafactual": {
-    "que_es": "El mismo audio y el mismo texto, pero el operador confirma la referencia tal como la oyo Transcribe (\"L 2045\") en vez de corregirla a LA2045. Sirve para probar que la correccion del operador es lo que hace que el anuncio llegue a alguien.",
+    "que_es": "El mismo audio y el mismo texto, pero el operador confirma la referencia tal como la oyo Transcribe (\"L 2045\") en vez de corregirla a LA2045. Sirve para probar que la correccion del operador es lo que hace que el anuncio llegue a alguien. El texto que se envio es exactamente el que devolvio Transcribe en el paso 1; esta corrida se hizo por texto (audioKey null) para aislar la referencia, no se volvio a subir el audio.",
     "announcement": {
       "id": "5ab1e95e-09f8-48ab-93ff-577106abdc8a",
       "estId": "aero-jorge-chavez",
