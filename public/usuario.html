@@ -49,6 +49,7 @@ const WSURL = WS_RAW.indexOf('__') === 0 ? '' : WS_RAW;
 const api = (p) => API ? (API + p) : ('/api' + p);
 
 let user = null, ws = null, timerPoll = null, ultimo = new Date(Date.now() - 60000).toISOString();
+let ultimaAyuda = '';
 
 // El QR del establecimiento abre la pantalla con ?est=<id> (o /e/<id> en modo local).
 const params = new URLSearchParams(location.search);
@@ -129,6 +130,15 @@ async function consultar(){
     const d = await fetch(api('/alerts?key=' + encodeURIComponent(KEY(user)) + '&estId=' + encodeURIComponent(user.estId || '') + '&since=' + encodeURIComponent(ultimo))).then((r) => r.json());
     for (const a of (d.announcements || [])) { show(a); ultimo = a.ts; }
   } catch (e) { /* reintenta al siguiente ciclo */ }
+  // Respaldo del WebSocket: la respuesta del establecimiento tambien llega por sondeo.
+  try {
+    const h = await fetch(api('/miayuda?key=' + encodeURIComponent(KEY(user)))).then((r) => r.json());
+    const a = h && h.ayuda;
+    if (a && (a.respuesta || a.estado === 'cerrada' || a.estado === 'atendiendo')) {
+      const firma = a.id + '|' + a.estado + '|' + a.respuesta;
+      if (firma !== ultimaAyuda) { ultimaAyuda = firma; respuestaDelLugar(a); }
+    }
+  } catch (e) { /* reintenta al siguiente ciclo */ }
 }
 
 function show(a){
@@ -156,12 +166,23 @@ function show(a){
 
 // El establecimiento contestó: la persona ve la respuesta en su propia pantalla.
 function respuestaDelLugar(d){
-  const nota = document.getElementById('conf-' + d.confId);
-  if (nota) {
-    nota.textContent = d.respuesta
-      ? 'Respuesta del establecimiento: ' + d.respuesta
-      : (d.estado === 'atendiendo' ? 'El establecimiento está atendiendo tu solicitud.' : 'Solicitud cerrada.');
+  const texto = d.respuesta
+    ? 'Respuesta del establecimiento: ' + d.respuesta
+    : (d.estado === 'atendiendo' ? 'El establecimiento está atendiendo tu solicitud.' : 'Solicitud cerrada.');
+  const nota = document.getElementById('conf-' + (d.annId || d.confId)) ||
+    document.querySelector('#alerts .alert .foot');
+  if (nota) { nota.textContent = texto; return; }
+  let b = document.getElementById('aviso-lugar');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'aviso-lugar';
+    b.className = 'alert';
+    b.innerHTML = '<div class="big"></div>';
+    const cont = document.getElementById('alerts');
+    if (cont) cont.prepend(b); else document.body.prepend(b);
   }
+  const big = b.querySelector('.big');
+  if (big) big.textContent = texto; else b.textContent = texto;
 }
 
 // La respuesta viaja al panel del establecimiento: el que habla sabe si lo entendieron.

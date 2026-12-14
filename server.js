@@ -494,7 +494,7 @@ const server = http.createServer(async (req, res) => {
     }
     const usuario = state.users.find((u) => u.id === conf.userId);
     if (usuario) {
-      push(userKey(usuario), { kind: 'respuesta', confId: conf.id, estado: conf.estado, respuesta: conf.respuesta || '' });
+      push(userKey(usuario), { kind: 'respuesta', confId: conf.id, annId: conf.annId || '', estado: conf.estado, respuesta: conf.respuesta || '' });
     }
     push('op:' + conf.estId, { kind: 'confirmation', confirmation: conf });
     return json(res, 200, { confirmation: conf });
@@ -539,6 +539,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Lo que el servidor dice que recibio cada persona: el contador de la demo sale de aqui.
+  // La persona consulta si el establecimiento respondio su solicitud (respaldo del WebSocket).
+  if (p === '/api/miayuda' && req.method === 'GET') {
+    const key = String(url.searchParams.get('key') || '');
+    const usuario = state.users.find((u) => userKey(u) === key);
+    if (!usuario) return json(res, 200, { ayuda: null });
+    const conf = state.confirmations.find((c) => c.userId === usuario.id && c.action === 'ayuda');
+    return json(res, 200, {
+      ayuda: conf ? {
+        id: conf.id, annId: conf.annId || '', estado: conf.estado,
+        respuesta: conf.respuesta || '', operador: conf.atendidaPor || '',
+        cerradaTs: conf.cerradaTs || '',
+      } : null,
+    });
+  }
+
   if (p === '/api/alerts' && req.method === 'GET') {
     const key = String(url.searchParams.get('key') || '').toLowerCase();
     const desde = url.searchParams.get('since') || new Date(Date.now() - 10 * 60 * 1000).toISOString();

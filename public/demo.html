@@ -174,7 +174,7 @@ async function interpretar(){
   $('#vSummary').textContent = 'Se entendió: "' + d.announcement.summary + '" · afectaría a ' + d.afectados + ' persona(s).';
   $('#validarBox').style.display = 'block';
   pintarPie();
-  $('#ia').textContent = 'Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) +
+  $('#ia').textContent = 'Bedrock: ' + (d.announcement.iaAttempts || 0) + ' intento(s), ' + (d.announcement.iaInferences || 0) + ' inferencia(s)' +
     ' · ' + (d.announcement.confidence === 'bedrock' ? 'respondió Bedrock' : (d.announcement.confidence === 'local-fallback' ? 'Bedrock falló, respondieron las reglas locales' : 'modo local sin AWS')) +
     ' · ' + d.announcement.latencyMs + ' ms';
 }
@@ -188,7 +188,7 @@ async function validar(){
   emitted++;
   ultimoServidor = d.deliveredTo;
   actualizarContador();
-  $('#ia').textContent = 'Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) + ' · entregas medidas por el servidor: ' + d.deliveredTo + ' · validado por el operador';
+  $('#ia').textContent = 'Bedrock: ' + (d.announcement.iaAttempts || 0) + ' intento(s), ' + (d.announcement.iaInferences || 0) + ' inferencia(s)' + ' · envíos aceptados por WebSocket: ' + d.deliveredTo + ' · validado por el operador';
   $('#validarBox').style.display = 'none';
   pendiente = null;
   pintarPie();
@@ -210,7 +210,7 @@ async function microfono(){
     $('#text').value = d.announcement.raw || '';
     $('#vSummary').textContent = 'Transcribe oyó: "' + (d.announcement.raw || '') + '" · se entendió: "' + d.announcement.summary + '"';
     $('#validarBox').style.display = 'block';
-    $('#ia').textContent = 'Audio en S3 · Transcribe lo pasó a texto · ' + (d.announcement.iaCalls || 0) +
+    $('#ia').textContent = 'Audio en S3 · Transcribe lo pasó a texto · ' + (d.announcement.iaInferences || 0) + ' inferencia(s) de ' + (d.announcement.iaAttempts || 0) + ' intento(s)' +
       ' llamada(s) a Bedrock · ' + (d.announcement.confidence === 'bedrock' ? 'respondió Bedrock' : 'reglas locales') +
       ' · ' + d.announcement.latencyMs + ' ms';
     return;

@@ -189,7 +189,7 @@ async function interpretar(){
     $('#pAction').value = d.announcement.action || '';
     $('#pRef').value = d.announcement.ref || '';
     $('#pend').style.display = 'block';
-    $('#iaMetric').innerHTML = '<b>Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) + '</b> · ' +
+    $('#iaMetric').innerHTML = '<b>Bedrock: ' + (d.announcement.iaAttempts || 0) + ' intento(s), ' + (d.announcement.iaInferences || 0) + ' inferencia(s)</b> · ' +
       (d.announcement.confidence === 'bedrock' ? 'respondió Bedrock' : 'respondieron las reglas locales') + ' · ' +
       d.announcement.latencyMs + ' ms · afectaría a ' + d.afectados + ' persona(s). Esperando tu validación.';
   } finally { $('#emit').disabled = false; }
@@ -207,7 +207,7 @@ async function validar(){
     const d = await r.json();
     if (d.error) { alert(d.error); return; }
     pintarPipeline(8);
-    $('#iaMetric').innerHTML = '<b>Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) + ' · ' + d.deliveredTo + ' entrega(s) medidas por el servidor</b>' +
+    $('#iaMetric').innerHTML = '<b>Bedrock: ' + (d.announcement.iaAttempts || 0) + ' intento(s), ' + (d.announcement.iaInferences || 0) + ' inferencia(s) · ' + d.deliveredTo + ' envío(s) aceptado(s) por WebSocket</b>' +
       (pendiente.latencyMs ? ' · ' + pendiente.latencyMs + ' ms de interpretación' : '') +
       (pendiente.translateCalls ? ' · ' + pendiente.translateCalls + ' traducción(es)' : '') +
       ' · validado por el operador' + (d.announcement && d.announcement.fuenteConsulta ? ' · consulta: ' + d.announcement.fuenteConsulta : '');
@@ -324,7 +324,7 @@ $('#mic').addEventListener('click', async () => {
     $('#pAction').value = d.announcement.action || '';
     $('#pRef').value = d.announcement.ref || '';
     $('#pend').style.display = 'block';
-    $('#iaMetric').innerHTML = '<b>Audio en S3 · transcrito por Transcribe</b> · ' + (d.announcement.iaCalls || 0) +
+    $('#iaMetric').innerHTML = '<b>Audio en S3 · transcrito por Transcribe</b> · ' + (d.announcement.iaInferences || 0) + ' inferencia(s) de ' + (d.announcement.iaAttempts || 0) + ' intento(s)' +
       ' llamada(s) a Bedrock · ' + d.announcement.latencyMs + ' ms · afectaría a ' + d.afectados + ' persona(s).';
     return;
   }
