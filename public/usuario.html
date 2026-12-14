@@ -42,7 +42,8 @@
 const $ = (s) => document.querySelector(s);
 const API_RAW = '__API_URL__';           // vacío = mismo servidor (modo local)
 const WS_RAW = '__WS_URL__';
-const api = (p) => (API || '') + p;
+// Con API Gateway la ruta es /register; en el servidor Node es /api/register.
+const api = (p) => API ? (API + p) : ('/api' + p);
 
 let user = null, ws = null, timerPoll = null, ultimo = new Date(Date.now() - 60000).toISOString();
 
