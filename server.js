@@ -212,7 +212,26 @@ async function validar(body) {
   if (body.ref) ann.ref = String(body.ref).toUpperCase().slice(0, 40);
   ann.estado = 'enviado';
 
-  const afectados = state.users.filter((u) => (u.estId || EST_DEFAULT) === ann.estId && isRelevant(u, ann));
+  // Consulta directa por vuelo en DynamoDB (paginada). Si no responde, se usa la memoria.
+  let afectados = [];
+  let fuente = 'memoria';
+  if (config.TABLES.usuarios && ann.ref) {
+    try {
+      const filas = await dynamo.queryAll(config.TABLES.usuarios, 'REF#' + ann.estId + '#' + ann.ref, 'USER#', 500);
+      if (filas.length) {
+        afectados = filas
+          .map((f) => ({ id: f.id, name: f.nombre, kind: f.kind, ref: f.ref, lang: f.lang, estId: f.estId || ann.estId }))
+          .filter((u) => isRelevant(u, ann));
+        fuente = 'dynamodb (REF#' + ann.estId + '#' + ann.ref + ', ' + filas.length + ' leidos)';
+      }
+    } catch (e) {
+      console.error('DynamoDB por vuelo:', e.message);
+    }
+  }
+  if (!afectados.length) {
+    afectados = state.users.filter((u) => (u.estId || EST_DEFAULT) === ann.estId && isRelevant(u, ann));
+  }
+  ann.fuenteConsulta = fuente;
   const idiomas = [...new Set(afectados.map((u) => u.lang || 'es'))].filter((l) => l !== 'es');
   ann.translateCalls = await traducirPara(ann, idiomas);
   ann.delivered = [];
@@ -281,11 +300,15 @@ function registrarConfirmacion(body) {
   const user = state.users.find((u) => u.id === body.userId);
   const accion = body.action === 'ayuda' ? 'ayuda' : 'entendido';
   const conf = {
+    estado: accion === 'ayuda' ? 'abierta' : 'cerrada',
+    respuesta: accion === 'ayuda' ? '' : 'El pasajero confirmó que entendió.',
+    cerradaTs: accion === 'ayuda' ? null : new Date().toISOString(),
     id: crypto.randomUUID(),
     estId: (ann && ann.estId) || (user && user.estId) || EST_DEFAULT,
     annId: body.annId || null,
     userId: body.userId || null,
     userName: (user && user.name) || String(body.name || 'Anónimo').slice(0, 60),
+    annSummary: (ann && ann.summary) || '',
     action: accion,
     ts: new Date().toISOString(),
   };
@@ -394,6 +417,13 @@ const server = http.createServer(async (req, res) => {
     }
     state.users.push(user);
     saveState();
+    // Índice por vuelo: permite consultar solo los pasajeros de esa referencia.
+    if (config.TABLES.usuarios) {
+      dynamo.put(config.TABLES.usuarios, 'REF#' + estId + '#' + user.ref, 'USER#' + userKey(user), {
+        id: user.id, nombre: user.name, kind: user.kind, ref: user.ref, lang: user.lang,
+        estId, actualizado: user.createdAt,
+      }).catch((e) => console.error('DynamoDB indice vuelo:', e.message));
+    }
     return json(res, 200, { user });
   }
 
@@ -431,6 +461,35 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/confirm' && req.method === 'POST') {
     const b = await readBody(req);
     const conf = registrarConfirmacion(b);
+    return json(res, 200, { confirmation: conf });
+  }
+
+  // El operador atiende una solicitud de ayuda: acepta, responde y cierra con evidencia.
+  if (p === '/api/respond' && req.method === 'POST') {
+    const b = await readBody(req);
+    const conf = state.confirmations.find((c) => c.id === b.confId);
+    if (!conf) return json(res, 404, { error: 'esa solicitud no existe' });
+    const ahora = new Date().toISOString();
+    if (b.respuesta) conf.respuesta = String(b.respuesta).slice(0, 300);
+    if (b.accion === 'aceptar') { conf.estado = 'atendiendo'; conf.atendidaTs = ahora; }
+    if (b.accion === 'cerrar') {
+      conf.estado = 'cerrada';
+      conf.cerradaTs = ahora;
+      conf.atendidaPor = String(b.operador || 'operador').slice(0, 60);
+    }
+    if (b.accion === 'responder') conf.estado = conf.estado === 'cerrada' ? 'cerrada' : 'atendiendo';
+    saveState();
+    if (config.TABLES.confirmaciones) {
+      dynamo.put(config.TABLES.confirmaciones, 'EST#' + conf.estId, 'CONF#' + conf.ts + '#' + conf.id, {
+        accion: conf.action, persona: conf.userName, anuncio: conf.annId || '', ts: conf.ts,
+        estado: conf.estado, respuesta: conf.respuesta || '', cerradaTs: conf.cerradaTs || '',
+      }).catch((e) => console.error('DynamoDB respuesta:', e.message));
+    }
+    const usuario = state.users.find((u) => u.id === conf.userId);
+    if (usuario) {
+      push(userKey(usuario), { kind: 'respuesta', confId: conf.id, estado: conf.estado, respuesta: conf.respuesta || '' });
+    }
+    push('op:' + conf.estId, { kind: 'confirmation', confirmation: conf });
     return json(res, 200, { confirmation: conf });
   }
 

@@ -86,9 +86,31 @@ async function query(tabla, pk, prefijo, limite) {
   return (data.Items || []).map(fila);
 }
 
+// Consulta paginada: recorre todas las páginas hasta agotar los resultados.
+async function queryAll(tabla, pk, prefijo, tope) {
+  const filas = [];
+  let inicio = null;
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const params = {
+      TableName: tabla,
+      KeyConditionExpression: 'pk = :pk' + (prefijo ? ' AND begins_with(sk, :sk)' : ''),
+      ExpressionAttributeValues: { ':pk': { S: String(pk) } },
+      Limit: 100,
+    };
+    if (prefijo) params.ExpressionAttributeValues[':sk'] = { S: String(prefijo) };
+    if (inicio) params.ExclusiveStartKey = inicio;
+    const data = await call('Query', params);
+    for (const it of data.Items || []) filas.push(fila(it));
+    inicio = data.LastEvaluatedKey;
+    if (!inicio) break;
+    if (tope && filas.length >= tope) break;
+  }
+  return filas;
+}
+
 async function del(tabla, pk, sk) {
   await call('DeleteItem', { TableName: tabla, Key: { pk: { S: String(pk) }, sk: { S: String(sk) } } });
   return true;
 }
 
-module.exports = { put, get, query, del, call };
+module.exports = { put, get, query, queryAll, del, call };

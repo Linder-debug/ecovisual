@@ -200,7 +200,7 @@ async function validar(){
     $('#iaMetric').innerHTML = '<b>Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) + ' · ' + d.deliveredTo + ' entrega(s) medidas por el servidor</b>' +
       (pendiente.latencyMs ? ' · ' + pendiente.latencyMs + ' ms de interpretación' : '') +
       (pendiente.translateCalls ? ' · ' + pendiente.translateCalls + ' traducción(es)' : '') +
-      ' · validado por el operador y distribuido por Lambda';
+      ' · validado por el operador' + (d.announcement && d.announcement.fuenteConsulta ? ' · consulta: ' + d.announcement.fuenteConsulta : '');
     $('#pend').style.display = 'none';
     pendiente = null;
     cargarHistorial();
@@ -228,13 +228,41 @@ async function cargarConfirmaciones(){
 function pintarConfirmacion(c, prepend){
   const caja = $('#confs');
   if (caja.children.length === 1 && caja.children[0].textContent.includes('nadie respondió')) caja.innerHTML = '';
+  if (document.getElementById('cf-' + c.id)) return;
   const div = document.createElement('div');
   div.className = 'item';
+  div.id = 'cf-' + c.id;
+  const estado = c.estado === 'cerrada'
+    ? '<span class="ok">cerrada</span>'
+    : (c.estado === 'atendiendo' ? '<span style="color:#ffd166">atendiendo</span>' : '<span style="color:#ff8f8f">abierta</span>');
   div.innerHTML = '<b>' + c.userName + '</b> · ' +
-    (c.action === 'ayuda' ? '<span style="color:#ff8f8f">necesita ayuda</span>' : '<span class="ok">entendió el aviso</span>') +
-    ' · ' + new Date(c.ts).toLocaleTimeString('es-PE');
+    (c.action === 'ayuda' ? 'solicita ayuda' : 'entendió el aviso') + ' · ' + estado +
+    ' · ' + new Date(c.ts).toLocaleTimeString('es-PE') +
+    (c.annSummary ? '<br><span class="muted">' + c.annSummary + '</span>' : '') +
+    (c.respuesta ? '<br><b>Respuesta:</b> ' + c.respuesta : '') +
+    (c.cerradaTs ? '<br><span class="muted">Cerrada ' + new Date(c.cerradaTs).toLocaleTimeString('es-PE') + ' por ' + (c.atendidaPor || 'el operador') + '</span>' : '') +
+    (c.action === 'ayuda' && c.estado !== 'cerrada'
+      ? '<div class="row"><button class="ghost" data-r="aceptar" data-id="' + c.id + '">Aceptar</button>' +
+        '<button class="ghost" data-r="responder" data-id="' + c.id + '">Responder</button>' +
+        '<button class="ghost" data-r="cerrar" data-id="' + c.id + '">Cerrar</button></div>'
+      : '');
+  div.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => atender(b.getAttribute('data-id'), b.getAttribute('data-r'))));
   if (prepend) caja.prepend(div); else caja.appendChild(div);
   pintarPipeline(9);
+}
+
+async function atender(confId, accion){
+  let respuesta = '';
+  if (accion === 'responder' || accion === 'cerrar') {
+    respuesta = prompt('Respuesta para la persona (queda registrada):', 'Ya vamos en camino, espere un momento por favor.') || '';
+    if (!respuesta) return;
+  }
+  await fetch('/api/respond', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ confId, accion, respuesta, operador: 'operador de ' + (est ? est.name : 'el lugar') }) });
+  const el = document.getElementById('cf-' + confId);
+  if (el) el.remove();
+  cargarConfirmaciones();
+  cargarMetricas();
 }
 
 async function cargarMetricas(){

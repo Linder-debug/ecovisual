@@ -91,6 +91,7 @@ function conectar(){
     ws.onmessage = (ev) => {
       let d; try { d = JSON.parse(ev.data); } catch(e){ return; }
       if (d.kind === 'alert') show(d.announcement);
+    if (d.kind === 'respuesta') respuestaDelLugar(d);
     };
     ws.onclose = () => { setTimeout(() => { if (user) conectar(); }, 3000); };
   } catch (e) { /* queda el sondeo */ }
@@ -124,11 +125,23 @@ function show(a){
   if (navigator.vibrate) navigator.vibrate([200,100,200]);
 }
 
+// El establecimiento contestó: la persona ve la respuesta en su propia pantalla.
+function respuestaDelLugar(d){
+  const nota = document.getElementById('conf-' + d.confId);
+  if (nota) {
+    nota.textContent = d.respuesta
+      ? 'Respuesta del establecimiento: ' + d.respuesta
+      : (d.estado === 'atendiendo' ? 'El establecimiento está atendiendo tu solicitud.' : 'Solicitud cerrada.');
+  }
+}
+
 // La respuesta viaja al panel del establecimiento: el que habla sabe si lo entendieron.
 async function confirmar(annId, action){
-  await fetch(api('/confirm'), { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ annId, userId: user.id, name: user.name, estId: user.estId, action }) });
+  const r = await fetch(api('/confirm'), { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ annId, userId: user.id, name: user.name, estId: user.estId, action }) }).then((x) => x.json()).catch(() => ({}));
+  const conf = r.confirmation || {};
   const nota = document.getElementById('conf-' + annId);
+  if (nota && conf.id) nota.id = 'conf-' + conf.id;
   if (nota) nota.textContent = action === 'ayuda'
     ? 'Avisaste que necesitas ayuda. El establecimiento lo está viendo.'
     : 'Confirmado: el establecimiento sabe que lo entendiste.';
