@@ -531,6 +531,8 @@ const server = http.createServer(async (req, res) => {
     const estId = establishment(b.estId) ? b.estId : EST_DEFAULT;
     const user = {
       id: crypto.randomUUID(),
+      // El id se reusa si DynamoDB ya tiene el indice de esta persona: asi un
+      // redespliegue no convierte a la misma persona en dos personas distintas.
       estId,
       name: String(b.name).slice(0, 60),
       kind: normalizarKind(b.kind),
@@ -538,10 +540,18 @@ const server = http.createServer(async (req, res) => {
       lang: String(b.lang || 'es').slice(0, 5),
       createdAt: new Date().toISOString(),
     };
+    if (config.TABLES.usuarios) {
+      try {
+        const indice = await dynamo.get(config.TABLES.usuarios, 'REF#' + estId + '#' + user.ref, 'USER#' + userKey(user));
+        if (indice && indice.id) user.id = indice.id;
+      } catch (e) {
+        console.error('DynamoDB id previo:', e.message);
+      }
+    }
     // Si la misma persona se registra dos veces, se actualiza en vez de duplicarse.
     const previo = state.users.find((u) => userKey(u) === userKey(user));
     if (previo) {
-      Object.assign(previo, { name: user.name, ref: user.ref, kind: user.kind, estId, lang: user.lang });
+      Object.assign(previo, { name: user.name, ref: user.ref, kind: user.kind, estId, lang: user.lang, id: user.id });
       saveState();
       return json(res, 200, { user: previo, actualizado: true });
     }
