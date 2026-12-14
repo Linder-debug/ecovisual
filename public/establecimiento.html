@@ -128,14 +128,15 @@ async function cargarLugares(){
     o.value = e.id; o.textContent = e.name;
     sel.appendChild(o);
   }
-  const guardado = localStorage.getItem('ev_est');
+  let guardado = null;
+  try { guardado = localStorage.getItem('ev_est'); } catch (e) { guardado = null; }
   sel.value = (guardado && d.establishments.some((e) => e.id === guardado)) ? guardado : d.establishments[0].id;
   await elegir(sel.value);
   sel.addEventListener('change', () => elegir(sel.value));
 }
 
 async function elegir(id){
-  localStorage.setItem('ev_est', id);
+  try { localStorage.setItem('ev_est', id); } catch (e) { /* almacenamiento bloqueado */ }
   const d = await fetch('/api/est').then((r) => r.json());
   est = d.establishments.find((e) => e.id === id);
   $('#estName').textContent = est ? est.name : 'Panel';

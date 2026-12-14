@@ -74,7 +74,7 @@ $('#reg').addEventListener('click', async () => {
   const d = await fetch(api('/register'), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) }).then((r) => r.json());
   if (!d.user) { alert('No se pudo registrar'); return; }
   user = d.user;
-  localStorage.setItem('ev_user', JSON.stringify(user));
+  try { localStorage.setItem('ev_user', JSON.stringify(user)); } catch (e) { /* almacenamiento bloqueado */ }
   await cargarLugar();
   start();
 });
@@ -165,7 +165,8 @@ async function confirmar(annId, action){
     : 'Confirmado: el establecimiento sabe que lo entendiste.';
 }
 
-const saved = localStorage.getItem('ev_user');
+let saved = null;
+try { saved = localStorage.getItem('ev_user'); } catch (e) { saved = null; }
 if (saved) { try { user = JSON.parse(saved); cargarLugar(); start(); } catch(e){} } else { cargarLugar(); }
 
 // modo demo: ?demo=1 registra a Rosa (vuelo LA2045) y pide un anuncio de ejemplo.
@@ -173,7 +174,9 @@ if (params.get('demo') === '1') {
   (async () => {
     const body = { name:'Rosa', kind:'vuelo', ref:'LA2045', estId: estDeQR || undefined };
     const d = await fetch(api('/register'), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) }).then((r) => r.json());
-    user = d.user; localStorage.setItem('ev_user', JSON.stringify(user)); start();
+    user = d.user;
+    try { localStorage.setItem('ev_user', JSON.stringify(user)); } catch (e) { /* almacenamiento bloqueado */ }
+    start();
     await new Promise(res => setTimeout(res, 900));
     await fetch(api('/announce'), { method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ estId: estDeQR || undefined, text:'Atención pasajeros del vuelo LA2045 con destino Cusco: el vuelo cambia de puerta 12 a puerta 18.' }) });
