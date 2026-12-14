@@ -1,0 +1,21 @@
+{
+  "fecha": "2026-12-14T01:20:04.765Z",
+  "base": "http://98.90.248.47:3000",
+  "transporte": "WebSocket",
+  "clientes": 50,
+  "conectados": 51,
+  "recibieron": 50,
+  "deliveredTo": 51,
+  "inferencia": {
+    "motor": "bedrock",
+    "intentos": 1,
+    "inferencias": 1,
+    "latenciaMs": 721
+  },
+  "latenciaEntregaMs": {
+    "min": 66,
+    "p50": 67,
+    "p95": 72,
+    "max": 73
+  }
+}

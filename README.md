@@ -81,6 +81,27 @@ Honesto, porque el jurado puede probarlo:
 | Credenciales | La instancia usa un rol de IAM (IMDSv2): no hay claves guardadas en el servidor |
 | Modelos de Anthropic | Bloqueados en esta cuenta: Bedrock pide el formulario de caso de uso. Por eso el modelo es Nova Lite |
 
+## Benchmark de entrega en vivo
+
+`bench/bench.js` conecta N personas por WebSocket, emite un anuncio y mide cuánto tarda la tarjeta en llegar a cada una, desde que el operador valida.
+
+```bash
+node bench/bench.js --base http://98.90.248.47:3000 --n 50
+```
+
+Resultado del 14/12/2026 en EC2 (t3.micro, us-east-1), 50 personas conectadas a la vez, un anuncio de cambio de puerta:
+
+| Métrica | Valor |
+| --- | --- |
+| Personas conectadas por WebSocket | 51 |
+| Recibieron la tarjeta | 50 de 50 |
+| Latencia mínima | 66 ms |
+| **p50** | **67 ms** |
+| **p95** | **72 ms** |
+| Máxima | 73 ms |
+
+Cada corrida deja su archivo en `bench/results-<fecha>.json` con el motor de IA usado, los intentos e inferencias, y los percentiles. La latencia se mide desde el pedido de validación del operador hasta que el mensaje llega a cada conexión, e incluye el viaje HTTP de esa validación.
+
 ## Pruebas
 
 ```bash
