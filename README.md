@@ -91,7 +91,7 @@ Honesto, porque el jurado puede probarlo:
 | **Bedrock** (Amazon Nova Lite, API Converse) | Probado contra AWS: el anuncio vuelve con `confidence: "bedrock"` y el JSON del modelo |
 | **S3** | Probado contra AWS: cada anuncio queda en `s3://ecovisual-1797203273606/historial/<id>.json` |
 | **SNS** | Probado contra AWS: la publicación devuelve `MessageId` del tema `ecovisual-alertas` |
-| **Transcribe** | Probado contra AWS con un audio real: el wav entra a S3, el job de Transcribe termina y el texto vuelve al clasificador (transcripción de prueba: "Hola. Hola, hola, hola.") |
+| **Transcribe** | Probado contra AWS con el anuncio completo del aeropuerto: el audio entra a S3 (`anuncios/…wav`), Transcribe devuelve el texto y Nova lo interpreta. Evidencia paso a paso en `docs/evidencia-audio.json` |
 | Credenciales | La instancia usa un rol de IAM (IMDSv2): no hay claves guardadas en el servidor |
 | Modelos de Anthropic | Bloqueados en esta cuenta: Bedrock pide el formulario de caso de uso. Por eso el modelo es Nova Lite |
 
@@ -157,6 +157,23 @@ Cada corrida deja su archivo en `bench/results-<fecha>.json` con el motor de IA 
 ## Kiro
 
 El repo tiene la especificación del proyecto escrita en Kiro, en `.kiro/specs/ecovisual-aws/` (`requirements.md`, `design.md`, `tasks.md`), y la app de Kiro Agent conectada solo a este repositorio.
+
+## Prueba de audio completa
+
+Se generó una vez el audio del anuncio con Amazon Polly (voz Lupe, español latinoamericano; 132 caracteres, USD 0,0005). Polly **no** es parte de la arquitectura: solo se usó para tener el audio de prueba, igual que se usaría una grabación del aeropuerto.
+
+Cadena real, con la instancia de EC2:
+
+| Paso | Resultado |
+| --- | --- |
+| Audio → S3 | `anuncios/1797212162113.wav` |
+| Transcribe | "Atención, pasajeros del vuelo L 2045 con destino a Cuzco. Su puerta de embarque ha cambiado de la puerta 12 a la puerta 18." |
+| Nova Lite | tipo `vuelo`, puerta 12 → 18, destino Cuzco, referencia oída "L 2045", 1 intento / 1 inferencia, 883 ms |
+| Validación del operador | corrige la referencia a `LA2045` y valida |
+| Entrega | consulta por índice `REF#aero-jorge-chavez#LA2045` (82 leídos), 81 destinatarios posibles, 1 conectado recibió |
+| Historial | `s3://ecovisual-1797203273606/historial/baa46e62-….json` |
+
+El detalle importa: Transcribe oyó "L 2045" y no "LA2045", así que sin la corrección del operador el anuncio no habría llegado a nadie. Es exactamente el caso que justifica el paso de validación humana.
 
 ## Pruebas
 
