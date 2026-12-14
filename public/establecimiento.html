@@ -278,7 +278,11 @@ async function atender(confId, accion){
 async function cargarConectados(){
   try {
     const d = await fetch('/api/online?estId=' + encodeURIComponent(est.id)).then((r) => r.json());
-    $('#online').innerHTML = '<div class="item"><b>' + d.conectados + '</b> conectado(s) ahora' +
+    const enVivo = d.porWebSocket > 0;
+    $('#online').innerHTML = '<div class="item"><b>' + d.conectados + '</b> conectado(s) ahora · ' +
+      (enVivo
+        ? '<span class="badge ok">en vivo por WebSocket</span> (' + d.porWebSocket + ')'
+        : '<span class="badge">sin WebSocket: respaldo por sondeo cada 4 s</span>') +
       (d.personas && d.personas.length ? ': ' + d.personas.join(', ') : '') + '</div>';
   } catch (e) { /* sin dato */ }
 }

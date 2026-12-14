@@ -13,17 +13,27 @@ No es subtitular: es filtrar por relevancia. Cada persona registra su vuelo, su 
 
 ## Demo
 
-- Demo en línea: http://98.90.248.47:3000 (EC2 t3.micro, us-east-1, IP elástica, con rol de instancia)
-- Video: `{{VIDEO_URL}}`
+Dos despliegues, el mismo código:
+
+| Dónde | URL | Qué corre |
+| --- | --- | --- |
+| EC2 (Node) | http://98.90.248.47:3000 | `server.js` en una t3.micro de us-east-1, con rol de instancia (sin claves guardadas) |
+| Serverless | https://d2vle2mzd272pl.cloudfront.net | S3 + CloudFront para el frontend, API Gateway (HTTP y WebSocket) y Lambda `ecovisual-core` |
+| API HTTP | https://goffk3hwki.execute-api.us-east-1.amazonaws.com | `/register`, `/announce`, `/validate`, `/confirm`, `/respond`, `/receipt`, `/metrics` |
+| API WebSocket | wss://sbtbtkik1f.execute-api.us-east-1.amazonaws.com/prod | Sala del operador y de cada persona (serverless) |
 
 Para verla en local: `node server.js` y abrir `http://localhost:3000/demo.html`.
+
+Video de la demo: pendiente de subir.
 
 ## Cómo funciona
 
 1. **Cabina del establecimiento** — el operador habla por el micrófono o escribe el anuncio. El audio se guarda y se transcribe.
 2. **Clasificador** — entiende el anuncio: tipo (vuelo, cita, trámite, llamado por nombre), la referencia (LA2045, turno 4) y qué cambió (puerta 12 → 18, retraso, cancelación).
 3. **Filtro de relevancia** — compara el anuncio con lo que cada persona registró y arma la lista de afectados. Este es el corazón del proyecto.
-4. **Aviso** — al afectado le llega una tarjeta con el resumen y la acción ("Ve a la puerta 18 ahora"), con vibración. Al resto, nada.
+4. **Validación del operador** — antes de salir, el operador ve lo que entendió la IA y puede corregirlo. Nada se envía sin su visto bueno: es la diferencia entre una demo de IA y algo que un aeropuerto usaría.
+5. **Aviso** — al afectado le llega una tarjeta con el resumen y la acción ("Ve a la puerta 18 ahora"), con vibración. Al resto, nada.
+6. **Vuelta** — la persona toca "Entendido" o "Necesito ayuda". Si pide ayuda, la solicitud aparece en la cabina, el operador la acepta, responde, y la persona ve la respuesta en su pantalla. Al cerrar queda registrado quién la atendió y a qué hora.
 
 ## Cómo usa AWS
 
@@ -33,6 +43,11 @@ Para verla en local: `node server.js` y abrir `http://localhost:3000/demo.html`.
 | **Amazon Bedrock** | Entender el anuncio y decidir a quién afecta, devolviendo un JSON con tipo, referencia, resumen y acción. Modelo: **Amazon Nova Lite** por la API Converse | `aws/bedrock.js` (`classifyWithBedrock`), conectado en `aws/provider.js` (`classify`) |
 | **Amazon S3** | Guardar el audio de cada anuncio y el historial en JSON | `aws/s3.js` (`putObject`), usado en `handleAnnounce` para `anuncios/` y `historial/` |
 | **Amazon SNS** | Avisar al afectado aunque no tenga la pestaña abierta | `aws/sns.js` (`publish`), disparado en `handleAnnounce` después de calcular los afectados |
+| **Amazon DynamoDB** | Cinco tablas: establecimientos, usuarios, anuncios, confirmaciones, conexiones. Índice por vuelo (`REF#<establecimiento>#<vuelo>`) para no recorrer listas enteras | `aws/dynamo.js`; consulta paginada en `lambda/index.js` (`queryAll`) |
+| **Amazon CloudWatch** | Métricas por establecimiento: anuncios, envíos por WebSocket, recepciones confirmadas, intentos e inferencias de IA, latencia | `aws/cloudwatch.js`; el panel las lee con `GetMetricStatistics` |
+| **Amazon Translate** | Traducir el aviso al idioma de cada persona (cuando no es español) | `aws/translate.js`, `traducirPara()` en `lambda/index.js` |
+| **Amazon API Gateway** | API HTTP y WebSocket del despliegue serverless | `deploy/serverless.js` |
+| **Amazon S3 + CloudFront** | Frontend estático y audio/historial, con HTTPS | `deploy/cloudfront.js`, bucket `ecovisual-web-041054049385` |
 
 El proyecto usa **AWS como servicio principal**: sin AWS no hay transcripción, ni clasificación con modelo, ni historial, ni aviso al ausente. La demo además corre en modo local sin credenciales, para que cualquiera pueda probarla sin cuenta.
 
@@ -53,7 +68,12 @@ Honesto, porque el jurado puede probarlo:
 | Registro por referencia (vuelo, cita, trámite, nombre) | Probado |
 | Clasificación local del anuncio (cambio de puerta, retraso, cancelación, embarque, cita, trámite, llamado por nombre) | Probado con casos reales en español |
 | Filtro de relevancia y entrega solo al afectado | Probado de punta a punta: dos usuarios conectados, un anuncio, solo uno lo recibe |
-| Aviso en vivo en el navegador y vibración | Probado en escritorio; la vibración depende del teléfono |
+| Aviso en el navegador y vibración | Probado en escritorio: la tarjeta llega a la persona del vuelo y a nadie más. La entrega es por sondeo cada 4 s; la vibración depende del teléfono |
+| Validación del operador antes de enviar | Probado: sin validar, el anuncio queda pendiente y no sale a nadie |
+| Asistencia de ida y vuelta (pedir ayuda, responder, cerrar con hora y responsable) | Probado en EC2 y en la Lambda: la persona ve la respuesta en su pantalla y el cierre queda firmado |
+| Código QR por establecimiento | Probado: el QR abre la pantalla de la persona ya unida a ese lugar |
+| Serverless completo (Lambda + API Gateway + DynamoDB + S3) | Probado por API: `/register`, `/announce`, `/validate`, `/confirm`, `/respond`, `/receipt`, `/metrics` responden contra AWS |
+| Contadores separados (intentos de invocación, inferencias exitosas, destinatarios, envíos aceptados, recepciones confirmadas) | Probado: una llamada fallida a Bedrock suma intento y cero inferencias |
 | **Bedrock** (Amazon Nova Lite, API Converse) | Probado contra AWS: el anuncio vuelve con `confidence: "bedrock"` y el JSON del modelo |
 | **S3** | Probado contra AWS: cada anuncio queda en `s3://ecovisual-1797203273606/historial/<id>.json` |
 | **SNS** | Probado contra AWS: la publicación devuelve `MessageId` del tema `ecovisual-alertas` |
@@ -67,7 +87,11 @@ Honesto, porque el jurado puede probarlo:
 node test/run.js
 ```
 
-Sin dependencias. Prueba el clasificador con casos reales en español y la entrega de punta a punta: dos usuarios conectados, un anuncio, y solo el afectado lo recibe. Hoy pasa 7 de 7.
+```bash
+node test/smoke.js
+```
+
+Sin dependencias. `test/run.js` prueba el clasificador con casos reales en español y la entrega de punta a punta (dos personas, un anuncio, solo el afectado lo recibe): hoy pasa 10 de 10. `test/smoke.js` levanta el servidor y comprueba las rutas y las tres pantallas: hoy pasa 17 de 17.
 
 ## Correr en local
 

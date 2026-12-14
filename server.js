@@ -42,19 +42,111 @@ function saveState() {
 // ---------- clientes en vivo (una conexión por pestaña) ----------
 const clients = new Map();
 
+// "Un vuelo" y "vuelo" son la misma cosa: la llave del pasajero tiene que coincidir
+// entre el registro, el índice por vuelo y la conexión en vivo.
+function normalizarKind(k) {
+  return String(k || '').toLowerCase().trim().replace(/^(un|una|el|la)\s+/, '');
+}
+
 function userKey(u) {
-  return (u.kind + ':' + String(u.ref || '').toUpperCase().replace(/\s+/g, '') + ':' + (u.name || '')).toLowerCase();
+  return (normalizarKind(u.kind) + ':' + String(u.ref || '').toUpperCase().replace(/\s+/g, '') + ':' + (u.name || '')).toLowerCase();
 }
 
 function push(target, payload) {
   const set = clients.get(target);
   if (!set) return 0;
   let n = 0;
-  for (const res of set) {
-    try { res.write('data: ' + JSON.stringify(payload) + '\n\n'); n++; } catch (e) { /* conexión muerta */ }
+  const texto = JSON.stringify(payload);
+  for (const cliente of set) {
+    try {
+      if (cliente._ws) cliente.socket.write(wsFrame(texto));
+      else cliente.write('data: ' + texto + '\n\n');
+      n++;
+    } catch (e) { /* conexión muerta */ }
   }
   return n;
 }
+
+// ---------- WebSocket sin dependencias (RFC 6455, lo justo) ----------
+// El navegador abre ws://<host>/ y manda {action:'join', key, estId}. El servidor
+// guarda esa conexión y le empuja los avisos. El sondeo cada 4 s queda de respaldo.
+function wsFrame(texto) {
+  const datos = Buffer.from(texto, 'utf8');
+  const n = datos.length;
+  let cabecera;
+  if (n < 126) {
+    cabecera = Buffer.from([0x81, n]);
+  } else if (n < 65536) {
+    cabecera = Buffer.alloc(4);
+    cabecera[0] = 0x81; cabecera[1] = 126; cabecera.writeUInt16BE(n, 2);
+  } else {
+    cabecera = Buffer.alloc(10);
+    cabecera[0] = 0x81; cabecera[1] = 127; cabecera.writeBigUInt64BE(BigInt(n), 2);
+  }
+  return Buffer.concat([cabecera, datos]);
+}
+
+function wsLeer(buffer) {
+  // Devuelve {opcode, carga, resto} o null si el frame está incompleto.
+  if (buffer.length < 2) return null;
+  const opcode = buffer[0] & 0x0f;
+  const enmascarado = (buffer[1] & 0x80) !== 0;
+  let largo = buffer[1] & 0x7f;
+  let offset = 2;
+  if (largo === 126) { if (buffer.length < 4) return null; largo = buffer.readUInt16BE(2); offset = 4; }
+  else if (largo === 127) { if (buffer.length < 10) return null; largo = Number(buffer.readBigUInt64BE(2)); offset = 10; }
+  const mascara = enmascarado ? buffer.slice(offset, offset + 4) : null;
+  if (enmascarado) offset += 4;
+  if (buffer.length < offset + largo) return null;
+  let carga = buffer.slice(offset, offset + largo);
+  if (mascara) {
+    carga = Buffer.from(carga);
+    for (let i = 0; i < carga.length; i++) carga[i] ^= mascara[i % 4];
+  }
+  return { opcode, carga, resto: buffer.slice(offset + largo) };
+}
+
+function wsConectar(socket) {
+  const cliente = { _ws: true, socket, key: null };
+  let pendiente = Buffer.alloc(0);
+
+  socket.on('data', (trozo) => {
+    pendiente = Buffer.concat([pendiente, trozo]);
+    for (;;) {
+      const frame = wsLeer(pendiente);
+      if (!frame) break;
+      pendiente = frame.resto;
+      if (frame.opcode === 0x8) { // cierre
+        try { socket.end(Buffer.from([0x88, 0x00])); } catch (e) { /* ya cerrado */ }
+        return;
+      }
+      if (frame.opcode === 0x9) { // ping -> pong
+        try { socket.write(Buffer.concat([Buffer.from([0x8a, frame.carga.length]), frame.carga])); } catch (e) { /* ya cerrado */ }
+        continue;
+      }
+      if (frame.opcode !== 0x1 && frame.opcode !== 0x2) continue;
+      let mensaje;
+      try { mensaje = JSON.parse(frame.carga.toString('utf8')); } catch (e) { continue; }
+      if (mensaje && mensaje.action === 'join' && mensaje.key) {
+        cliente.key = String(mensaje.key).toLowerCase();
+        if (!clients.has(cliente.key)) clients.set(cliente.key, new Set());
+        clients.get(cliente.key).add(cliente);
+        try { socket.write(wsFrame(JSON.stringify({ kind: 'bienvenida', key: cliente.key }))); } catch (e) { /* ya cerrado */ }
+      }
+    }
+  });
+
+  const salir = () => {
+    if (cliente.key && clients.has(cliente.key)) {
+      clients.get(cliente.key).delete(cliente);
+      if (!clients.get(cliente.key).size) clients.delete(cliente.key);
+    }
+  };
+  socket.on('close', salir);
+  socket.on('error', salir);
+}
+
+
 
 function slug(texto) {
   return String(texto || '')
@@ -410,7 +502,7 @@ const server = http.createServer(async (req, res) => {
       id: crypto.randomUUID(),
       estId,
       name: String(b.name).slice(0, 60),
-      kind: String(b.kind),
+      kind: normalizarKind(b.kind),
       ref: String(b.ref).slice(0, 40).toUpperCase().replace(/\s+/g, ''),
       lang: String(b.lang || 'es').slice(0, 5),
       createdAt: new Date().toISOString(),
@@ -575,7 +667,12 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/online' && req.method === 'GET') {
     const estId = url.searchParams.get('estId') || EST_DEFAULT;
     const conectados = state.users.filter((u) => (u.estId || EST_DEFAULT) === estId && clients.has(userKey(u)));
-    return json(res, 200, { estId, conectados: conectados.length, personas: conectados.map((u) => u.name) });
+    let porWebSocket = 0;
+    for (const u of conectados) {
+      const set = clients.get(userKey(u));
+      if (set) for (const c of set) if (c._ws) porWebSocket++;
+    }
+    return json(res, 200, { estId, conectados: conectados.length, porWebSocket, personas: conectados.map((u) => u.name) });
   }
 
   if (p === '/api/history' && req.method === 'GET') {
@@ -612,6 +709,19 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
     res.end(data);
   });
+});
+
+server.on('upgrade', (req, socket) => {
+  const clave = req.headers['sec-websocket-key'];
+  if (!clave) { socket.destroy(); return; }
+  const accept = crypto.createHash('sha1').update(clave + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\r\n' +
+    'Upgrade: websocket\r\n' +
+    'Connection: Upgrade\r\n' +
+    'Sec-WebSocket-Accept: ' + accept + '\r\n\r\n'
+  );
+  wsConectar(socket);
 });
 
 server.listen(PORT, () => {
