@@ -97,7 +97,11 @@ function marcarEstado(marca, n){
   if (marca === 'julio') $('#julio').textContent = 'conectado · ' + n + ' avisos recibidos';
 }
 
+const vistos = new Set();
 function recibir(marca, a){
+  const marca2 = marca + ':' + a.id;
+  if (vistos.has(marca2)) return;   // no contar dos veces el mismo aviso
+  vistos.add(marca2);
   cuenta[marca]++;
   if (marca === 'julio') { marcarEstado('julio', cuenta.julio); return; }  // si algún día le llega, se ve
   pintar(a);
@@ -131,12 +135,25 @@ function pintar(a){
   if (navigator.vibrate) navigator.vibrate([200,100,200]);
 }
 
+// Además del push, se le pregunta al servidor qué recibió cada uno: el contador sale de ahí.
+let desde = new Date(Date.now() - 60000).toISOString();
+async function consultar(){
+  for (const [marca, u] of [['rosa', rosa], ['julio', julio]]) {
+    if (!u) continue;
+    try {
+      const d = await fetch('/api/alerts?key=' + encodeURIComponent(KEY(u)) + '&estId=' + encodeURIComponent(u.estId || '') + '&since=' + encodeURIComponent(desde)).then((r) => r.json());
+      for (const a of (d.announcements || [])) recibir(marca, a);
+    } catch (e) { /* reintenta */ }
+  }
+}
+
 async function boot(){
   rosa = await register({ name:'Rosa', kind:'vuelo', ref:'LA2045' });
   julio = await register({ name:'Julio', kind:'vuelo', ref:'LA2001' });
   escuchar(rosa, 'rosa');
   escuchar(julio, 'julio');
   marcarEstado('julio', 0);
+  setInterval(consultar, 3000);
   await new Promise(r => setTimeout(r, 900));
   await interpretar();
 }
@@ -150,6 +167,7 @@ async function interpretar(){
   pendiente = d.announcement;
   $('#vSummary').textContent = 'Se entendió: "' + d.announcement.summary + '" · afectaría a ' + d.afectados + ' persona(s).';
   $('#validarBox').style.display = 'block';
+  pintarPie();
   $('#ia').textContent = 'Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) +
     ' · ' + (d.announcement.confidence === 'bedrock' ? 'respondió Bedrock' : (d.announcement.confidence === 'local-fallback' ? 'Bedrock falló, respondieron las reglas locales' : 'modo local sin AWS')) +
     ' · ' + d.announcement.latencyMs + ' ms';
@@ -167,6 +185,7 @@ async function validar(){
   $('#ia').textContent = 'Llamadas a Bedrock: ' + (d.announcement.iaCalls || 0) + ' · entregas medidas por el servidor: ' + d.deliveredTo + ' · validado por el operador';
   $('#validarBox').style.display = 'none';
   pendiente = null;
+  pintarPie();
 }
 
 // Micrófono real: se graba y el audio va a Transcribe (no al reconocimiento del navegador).
@@ -208,6 +227,7 @@ $('#ex2').addEventListener('click', () => { $('#text').value = 'Se solicita a Ju
 $('#mic').addEventListener('click', microfono);
 
 // El pie dice la verdad: si Bedrock falló y respondieron las reglas, lo dice.
+function pintarPie(){
 fetch('/api/status').then((r) => r.json()).then((s) => {
   const pie = document.getElementById('pie');
   if (!pie) return;
@@ -221,6 +241,8 @@ fetch('/api/status').then((r) => r.json()).then((s) => {
         : 'EcoVisual · hackatón AWS desde cero · Código Facilito · reto Impacto social';
   pie.textContent = estado;
 }).catch(() => {});
+}
+pintarPie();
 
 boot();
 </script>
