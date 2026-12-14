@@ -42,6 +42,9 @@
 const $ = (s) => document.querySelector(s);
 const API_RAW = '__API_URL__';           // vacío = mismo servidor (modo local)
 const WS_RAW = '__WS_URL__';
+// Si el archivo se sirve tal cual (sin reemplazo del despliegue), se usa el mismo servidor.
+const API = API_RAW.indexOf('__') === 0 ? '' : API_RAW;
+const WSURL = WS_RAW.indexOf('__') === 0 ? '' : WS_RAW;
 // Con API Gateway la ruta es /register; en el servidor Node es /api/register.
 const api = (p) => API ? (API + p) : ('/api' + p);
 
