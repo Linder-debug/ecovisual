@@ -263,7 +263,7 @@ function pintarConfirmacion(c, prepend){
 
 async function atender(confId, accion){
   let respuesta = '';
-  if (accion === 'responder' || accion === 'cerrar') {
+  if (accion === 'responder') {
     respuesta = prompt('Respuesta para la persona (queda registrada):', 'Ya vamos en camino, espere un momento por favor.') || '';
     if (!respuesta) return;
   }

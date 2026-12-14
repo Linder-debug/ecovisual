@@ -477,7 +477,8 @@ const server = http.createServer(async (req, res) => {
     const conf = state.confirmations.find((c) => c.id === b.confId);
     if (!conf) return json(res, 404, { error: 'esa solicitud no existe' });
     const ahora = new Date().toISOString();
-    if (b.respuesta) conf.respuesta = String(b.respuesta).slice(0, 300);
+    // Cerrar no cambia la respuesta: solo firma quien cierra y a qué hora.
+    if (b.respuesta && b.accion !== 'cerrar') conf.respuesta = String(b.respuesta).slice(0, 300);
     if (b.accion === 'aceptar') { conf.estado = 'atendiendo'; conf.atendidaTs = ahora; }
     if (b.accion === 'cerrar') {
       conf.estado = 'cerrada';
