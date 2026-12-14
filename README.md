@@ -7,6 +7,18 @@ EcoVisual escucha los anuncios, entiende qué se está anunciando y a quién afe
 **Reto:** Hackathon AWS desde cero (Código Facilito + AWS), vertical **Impacto social**.
 **Participación:** individual (equipo Individual D485).
 
+## Probar la demo en dos minutos
+
+URL para el jurado: **http://98.90.248.47:3000**
+
+1. Abre `/establecimiento.html` (o pulsa "Soy el establecimiento" en la portada). Es la cabina del aeropuerto.
+2. En otra pestaña abre `/usuario.html` y regístrate con nombre "Rosa" y referencia de vuelo **LA2045**. Verás "Escuchando · Rosa · vuelo LA2045 · en línea".
+3. En la cabina escribe: "Atención pasajeros del vuelo LA2045 con destino Cusco: el vuelo cambia de puerta 12 a puerta 18" y pulsa **Interpretar anuncio**.
+4. La cabina muestra lo que entendió Nova Lite y te deja corregirlo. Pulsa **Validar y enviar**: la tarjeta aparece en la pantalla de Rosa.
+5. Regístrate en otra pestaña con el vuelo **LA2001**: a esa persona no le llega nada.
+6. En la pantalla de Rosa pulsa **Necesito ayuda**. La solicitud aparece en la cabina (sección 9); el operador acepta, responde y cierra. Rosa ve la respuesta y el cierre queda firmado con hora y responsable.
+7. La sección 10 muestra los conectados en vivo, los contadores y las métricas de CloudWatch.
+
 ## La vuelta que la hace distinta
 
 No es subtitular: es filtrar por relevancia. Cada persona registra su vuelo, su cita o su trámite. Cuando el establecimiento emite un anuncio, el sistema decide a quién le toca y solo a esa persona le llega, vibrando, en su pantalla.
@@ -34,6 +46,8 @@ Video de la demo: pendiente de subir.
 4. **Validación del operador** — antes de salir, el operador ve lo que entendió la IA y puede corregirlo. Nada se envía sin su visto bueno: es la diferencia entre una demo de IA y algo que un aeropuerto usaría.
 5. **Aviso** — al afectado le llega una tarjeta con el resumen y la acción ("Ve a la puerta 18 ahora"), con vibración. Al resto, nada.
 6. **Vuelta** — la persona toca "Entendido" o "Necesito ayuda". Si pide ayuda, la solicitud aparece en la cabina, el operador la acepta, responde, y la persona ve la respuesta en su pantalla. Al cerrar queda registrado quién la atendió y a qué hora.
+
+La entrega va por **WebSocket** (`server.on('upgrade')` en `server.js`, sin librerías): cada pantalla se une con su llave y recibe el aviso en el momento. Si el WebSocket no conecta, la pantalla sigue consultando cada 4 segundos, y el panel dice cuál de los dos está activo.
 
 ## Cómo usa AWS
 
@@ -89,7 +103,9 @@ Honesto, porque el jurado puede probarlo:
 node bench/bench.js --base http://98.90.248.47:3000 --n 50
 ```
 
-Resultado del 14/12/2026 en EC2 (t3.micro, us-east-1), 50 personas conectadas a la vez, un anuncio de cambio de puerta:
+Dos escenarios medidos el 14/12/2026 en EC2 (t3.micro, us-east-1), con el mismo anuncio de cambio de puerta:
+
+**A. Distribución masiva** — 50 personas del mismo vuelo, todas deben recibir.
 
 | Métrica | Valor |
 | --- | --- |
@@ -100,7 +116,47 @@ Resultado del 14/12/2026 en EC2 (t3.micro, us-east-1), 50 personas conectadas a 
 | **p95** | **72 ms** |
 | Máxima | 73 ms |
 
+**B. Selectividad (el escenario que importa)** — 50 personas conectadas a la vez en un lugar exclusivo de pruebas, repartidas en tres vuelos: 30 en LA2045, 15 en LA2001, 5 en LA3050. Un solo anuncio, para LA2045.
+
+```bash
+node bench/bench-mixto.js --base http://98.90.248.47:3000 \
+     --est bench-mixto --grupos LA2045:30,LA2001:15,LA3050:5 --anuncio LA2045
+```
+
+| Métrica | Valor |
+| --- | --- |
+| Suscripciones confirmadas antes de emitir | 50 de 50 |
+| Conexiones observadas por el servidor (`/api/online`) | 50 conectados, 50 por WebSocket |
+| **Inferencias de Bedrock para ese anuncio** | **1** (1 intento, 1 inferencia) |
+| Destinatarios LA2045 | 30 de 30 |
+| LA2001 | 0 de 15 |
+| LA3050 | 0 de 5 |
+| Falsos positivos | 0 |
+| Duplicados | 0 |
+| Llegadas con el `announcementId` correcto | 30 de 30 |
+| Ventana de observación extra | 12 s sin entregas tardías |
+| Latencia mínima / p50 / p95 / máxima | 72 / 73 / 78 / 79 ms |
+
+Frase que sostiene este resultado: **con 50 clientes conectados, EcoVisual interpretó el anuncio una sola vez y lo entregó solo a los 30 destinatarios correspondientes.**
+
+Sobre los números: "50 clientes" son las personas registradas y conectadas para la prueba; las "conexiones observadas" son las que el servidor cuenta en `/api/online`, que es lo que ve el panel. En el escenario B coinciden (50 y 50). En el A aparece 51 porque Rosa, del escenario de demo, seguía conectada en ese establecimiento.
+
+Los dos archivos quedan en `bench/`: `results-...json` (escenario A) y `results-mixto-...json` (escenario B), con el motor de IA, los intentos e inferencias y los percentiles de cada corrida.
+
 Cada corrida deja su archivo en `bench/results-<fecha>.json` con el motor de IA usado, los intentos e inferencias, y los percentiles. La latencia se mide desde el pedido de validación del operador hasta que el mensaje llega a cada conexión, e incluye el viaje HTTP de esa validación.
+
+## Qué está medido en EC2 y qué en serverless
+
+| Pieza | Dónde se probó |
+| --- | --- |
+| WebSocket, entrega selectiva y benchmark de latencia | **EC2** (`server.js`), con 50 clientes reales |
+| Bedrock, S3, Transcribe, SNS, CloudWatch, DynamoDB | **EC2**, con rol de instancia y llamadas reales a AWS |
+| `/register`, `/announce`, `/validate`, `/confirm`, `/respond`, `/receipt`, `/metrics` | **Lambda** (`ecovisual-core`), por API contra AWS |
+| WebSocket gestionado (API Gateway + DynamoDB de conexiones) | **Serverless**: creado y desplegado; la entrega medida con clientes reales se hizo en EC2 |
+
+## Kiro
+
+El repo tiene la especificación del proyecto escrita en Kiro, en `.kiro/specs/ecovisual-aws/` (`requirements.md`, `design.md`, `tasks.md`), y la app de Kiro Agent conectada solo a este repositorio.
 
 ## Pruebas
 
