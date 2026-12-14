@@ -293,10 +293,11 @@ async function cargarMetricas(){
   const l = d.local;
   // Singular y plural: el jurado va a leer "1 recepcion", no "1 recepciones".
   const cu = (n, uno, varios) => n + ' ' + (Number(n) === 1 ? uno : varios);
-  let html = '<div class="item"><b>' + cu(l.anuncios, 'anuncio', 'anuncios') + '</b> · <b>' + cu(l.enviosWebSocket, 'envío por WebSocket', 'envíos por WebSocket') + '</b> · <b>' +
-    cu(l.recepcionesConfirmadas, 'recepción confirmada por el navegador', 'recepciones confirmadas por el navegador') + '</b> · <b>' +
-    cu(l.interpretaciones, 'interpretación de IA', 'interpretaciones de IA') + '</b> · <b>' + cu(l.confirmaciones, 'respuesta', 'respuestas') + '</b></div>' +
-    '<div class="item">Latencia media de interpretación: <b>' + l.latenciaMs + ' ms</b></div>';
+  // Siete indicadores, cada uno con su propio número y su nombre exacto.
+  let html = '<div class="item"><b>' + cu(l.anuncios, 'anuncio emitido', 'anuncios emitidos') + '</b> · ' + cu(l.interpretaciones, 'interpretación de IA', 'interpretaciones de IA') + ' · latencia media ' + l.latenciaMs + ' ms</div>' +
+    '<div class="item">Personas conectadas: <b>' + l.personasConectadas + '</b> · Conexiones activas: <b>' + l.conexionesActivas + '</b></div>' +
+    '<div class="item">Destinatarios: <b>' + l.destinatarios + '</b> · Envíos: <b>' + l.enviosWebSocket + '</b></div>' +
+    '<div class="item">Recepciones: <b>' + l.recepciones + '</b> · Confirmaciones: <b>' + l.confirmaciones + '</b> · Asistencias: <b>' + l.asistencias + '</b></div>';
   if (d.cloudwatch) {
     html += '<div class="item">CloudWatch (3 h): ' + cu(d.cloudwatch.anuncios, 'anuncio', 'anuncios') + ' · ' +
       cu(d.cloudwatch.enviosWebSocket, 'envío por WebSocket', 'envíos por WebSocket') + ' · ' + cu(d.cloudwatch.recepcionesConfirmadas, 'recepción confirmada', 'recepciones confirmadas') + ' · ' + cu(d.cloudwatch.interpretaciones, 'interpretación', 'interpretaciones') + ' <span class="badge ok">leyendo de CloudWatch</span></div>';

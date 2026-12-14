@@ -40,3 +40,10 @@ a.btnlink{display:inline-block;text-decoration:none;padding:14px 18px;border-rad
 .alert .act{color:#241a00}
 .item{color:#c3cce4}
 .empty{color:#c3cce4}
+
+/* Tarjeta del pasajero: un solo mensaje, el número de puerta grande y botones legibles. */
+.alert .puerta{font-size:20px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#241a00}
+.alert .num{display:inline-block;font-size:72px;line-height:.95;font-weight:800;margin-left:8px;vertical-align:-6px}
+.alert .act{font-size:18px;font-weight:600;color:#3a2c00}
+.alert .ghost{color:#3a2c00;border-color:rgba(58,44,0,.55);background:rgba(255,255,255,.4)}
+.alert .primary{background:#241a00;color:#ffcf3d}

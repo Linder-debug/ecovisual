@@ -454,17 +454,36 @@ function resumenLocal(estId) {
   const anns = state.announcements.filter((a) => a.estId === estId);
   const entregas = anns.reduce((n, a) => n + a.delivered.length, 0);
   const lat = anns.length ? Math.round(anns.reduce((n, a) => n + (a.latencyMs || 0), 0) / anns.length) : 0;
+  // Cada indicador con su propio número, para que ninguno contradiga a otro.
+  const usuariosDelLugar = state.users.filter((u) => (u.estId || EST_DEFAULT) === estId);
+  const personasConectadas = usuariosDelLugar.filter((u) => clients.has(userKey(u)));
+  let conexionesActivas = 0;
+  for (const u of personasConectadas) {
+    const set = clients.get(userKey(u));
+    if (set) conexionesActivas += set.size;
+  }
+  const anunciosDelLugar = new Set(anns.map((a) => a.id));
+  const recibosDelLugar = (state.recibos || []).filter((r) => anunciosDelLugar.has(r.annId));
+  const recepciones = new Set(recibosDelLugar.map((r) => String(r.annId) + '|' + String(r.userId))).size;
+  const confsDelLugar = state.confirmations.filter((c) => c.estId === estId);
+  const confirmaciones = new Set(confsDelLugar.filter((c) => c.action === 'entendido').map((c) => String(c.annId) + '|' + String(c.userId || c.userName))).size;
+  const asistencias = confsDelLugar.filter((c) => c.action === 'ayuda').length;
+
   return {
     anuncios: anns.length,
     entregas,
     intentosIA: anns.reduce((n, a) => n + (a.iaAttempts || 0), 0),
     interpretaciones: anns.reduce((n, a) => n + (a.iaInferences || 0), 0),
+    personasConectadas: personasConectadas.length,
+    conexionesActivas,
     destinatarios: anns.reduce((n, a) => n + (a.recipientsFound || 0), 0),
     enviosWebSocket: entregas,
-    recepcionesConfirmadas: (state.recibos || []).length,
+    recepciones,
+    confirmaciones,
+    asistencias,
+    recepcionesConfirmadas: recepciones,
     traducciones: anns.reduce((n, a) => n + (a.translateCalls || 0), 0),
     latenciaMs: lat,
-    confirmaciones: state.confirmations.filter((c) => c.estId === estId).length,
   };
 }
 
@@ -608,9 +627,15 @@ const server = http.createServer(async (req, res) => {
     cloudwatch.putMetrics([{ nombre: 'RecepcionesConfirmadas', valor: 1, unidad: 'Count', dimensiones: { Establecimiento: b.estId || EST_DEFAULT } }])
       .catch((e) => console.error('CloudWatch recibo:', e.message));
     state.recibos = state.recibos || [];
-    state.recibos.unshift({ annId: b.annId || '', userId: b.userId || '', name: b.name || '', ts: new Date().toISOString() });
-    state.recibos = state.recibos.slice(0, 500);
-    saveState();
+    // Clave única de recepción: la misma persona no cuenta dos veces el mismo anuncio,
+    // aunque su pantalla avise varias veces.
+    const claveRecibo = String(b.annId || '') + '|' + String(b.userId || b.key || b.name || '');
+    const yaEstaba = state.recibos.some((r) => (String(r.annId || '') + '|' + String(r.userId || '')) === claveRecibo);
+    if (!yaEstaba) {
+      state.recibos.unshift({ annId: b.annId || '', userId: b.userId || b.key || b.name || '', name: b.name || '', ts: new Date().toISOString() });
+      state.recibos = state.recibos.slice(0, 500);
+      saveState();
+    }
     if (config.TABLES.anuncios) {
       dynamo.put(config.TABLES.anuncios, 'EST#' + (b.estId || EST_DEFAULT), 'RECIBO#' + (b.annId || '') + '#' + (b.userId || 'anon'), {
         anuncio: b.annId || '', persona: b.name || '', ts: new Date().toISOString(),

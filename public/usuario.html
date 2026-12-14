@@ -150,8 +150,15 @@ function show(a){
   const div = document.createElement('div');
   div.className = 'alert';
   div.id = 'al-' + a.id;
-  div.innerHTML = '<div class="big">' + esc(a.summary) + '</div>' +
-    (a.action ? '<div class="act">' + esc(a.action) + '</div>' : '') +
+  // Un solo mensaje, y el dato que la persona necesita (la puerta) en grande.
+  const f = a.fields || {};
+  const puerta = f.gate_to || '';
+  const titulo = puerta
+    ? '<div class="puerta">Puerta <span class="num">' + esc(puerta) + '</span></div>' +
+      '<div class="act">' + (a.ref ? 'Vuelo ' + esc(a.ref) : '') + (f.destination ? ' · ' + esc(f.destination) : '') + '</div>'
+    : '<div class="big">' + esc(a.summary) + '</div>' +
+      (a.action ? '<div class="act">' + esc(a.action) + '</div>' : '');
+  div.innerHTML = titulo +
     '<div class="row">' +
       '<button class="primary" data-conf="entendido">Entendido</button>' +
       '<button class="ghost" data-conf="ayuda">Necesito ayuda</button>' +
