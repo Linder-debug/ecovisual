@@ -287,12 +287,15 @@ async function cargarMetricas(){
   const caja = $('#metrics');
   const d = await fetch('/api/metrics?estId=' + encodeURIComponent(est.id)).then((r) => r.json());
   const l = d.local;
-  let html = '<div class="item"><b>' + l.anuncios + '</b> anuncios · <b>' + l.enviosWebSocket + '</b> envíos por WebSocket · <b>' + l.recepcionesConfirmadas + '</b> recepciones confirmadas por el navegador · <b>' +
-    l.interpretaciones + '</b> interpretaciones de IA · <b>' + l.confirmaciones + '</b> respuestas</div>' +
+  // Singular y plural: el jurado va a leer "1 recepcion", no "1 recepciones".
+  const cu = (n, uno, varios) => n + ' ' + (Number(n) === 1 ? uno : varios);
+  let html = '<div class="item"><b>' + cu(l.anuncios, 'anuncio', 'anuncios') + '</b> · <b>' + cu(l.enviosWebSocket, 'envío por WebSocket', 'envíos por WebSocket') + '</b> · <b>' +
+    cu(l.recepcionesConfirmadas, 'recepción confirmada por el navegador', 'recepciones confirmadas por el navegador') + '</b> · <b>' +
+    cu(l.interpretaciones, 'interpretación de IA', 'interpretaciones de IA') + '</b> · <b>' + cu(l.confirmaciones, 'respuesta', 'respuestas') + '</b></div>' +
     '<div class="item">Latencia media de interpretación: <b>' + l.latenciaMs + ' ms</b></div>';
   if (d.cloudwatch) {
-    html += '<div class="item">CloudWatch (3 h): ' + d.cloudwatch.anuncios + ' anuncios · ' +
-      d.cloudwatch.enviosWebSocket + ' envíos por WebSocket · ' + d.cloudwatch.recepcionesConfirmadas + ' recepciones confirmadas · ' + d.cloudwatch.interpretaciones + ' interpretaciones <span class="badge ok">leyendo de CloudWatch</span></div>';
+    html += '<div class="item">CloudWatch (3 h): ' + cu(d.cloudwatch.anuncios, 'anuncio', 'anuncios') + ' · ' +
+      cu(d.cloudwatch.enviosWebSocket, 'envío por WebSocket', 'envíos por WebSocket') + ' · ' + cu(d.cloudwatch.recepcionesConfirmadas, 'recepción confirmada', 'recepciones confirmadas') + ' · ' + cu(d.cloudwatch.interpretaciones, 'interpretación', 'interpretaciones') + ' <span class="badge ok">leyendo de CloudWatch</span></div>';
   } else if (d.cloudwatchError) {
     html += '<div class="item">CloudWatch: ' + d.cloudwatchError + '</div>';
   } else {
