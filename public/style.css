@@ -32,4 +32,11 @@ a.btnlink{display:inline-block;text-decoration:none;padding:14px 18px;border-rad
 .ok{color:var(--accent)}
 .mic{background:#22305a;color:var(--ink)}
 .mic.rec{background:#ff5b5b;color:#fff}
-.foot{margin-top:26px;color:var(--muted);font-size:12px}
+/* Texto secundario legible: 12 px en gris claro se pierde, y en la tarjeta amarilla
+   el gris no se lee. La respuesta del operador tiene que leerse sin esfuerzo. */
+.foot{margin-top:22px;color:#c3cce4;font-size:14px;line-height:1.45}
+.alert .foot{margin-top:18px;color:#3a2c00;font-size:15px;font-weight:600}
+.alert .foot:empty{display:none}
+.alert .act{color:#241a00}
+.item{color:#c3cce4}
+.empty{color:#c3cce4}
